@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='1.1.0'
+ assert c.get('/health').json()['versao']=='1.2.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='1.1.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='1.2.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -110,3 +110,55 @@ def test_biometria_webauthn():
         'response':{'clientDataJSON':b64e(client3),'authenticatorData':b64e(auth2),'signature':b64e(sig3)}}
  assert c.post('/api/auth/passkeys/login/verify',headers=hdr,
                json={'challenge_id':lo2['challenge_id'],'credential':cred3}).status_code==401
+def _png_teste(w=2,h=3):
+ import struct,zlib
+ def chunk(tipo,dados):
+  c=struct.pack('>I',len(dados))+tipo+dados
+  return c+struct.pack('>I',zlib.crc32(tipo+dados)&0xffffffff)
+ ihdr=struct.pack('>IIBBBBB',w,h,8,2,0,0,0)
+ raw=b''.join(b'\x00'+b'\x10\x20\x30'*w for _ in range(h))
+ return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+def test_minha_ideia_anexo_e_reparo():
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});assert r.status_code==200
+ h={'Authorization':'Bearer '+r.json()['token']}
+ r2=c.post('/api/login',json={'username':'b@b.com','password':'senha123'})
+ h2={'Authorization':'Bearer '+r2.json()['token']}
+ ra=c.post('/api/login',json={'username':'admin','password':'admin123'})
+ ha={'Authorization':'Bearer '+ra.json()['token']}
+ png=_png_teste();b64=base64.b64encode(png).decode()
+ # erro/bug com print: reparo automatico sem autorizacao, anexo no banco
+ r=c.post('/api/minha-ideia',headers=h,json={'texto':'Deu erro e travou na tela de ofertas','anexo_nome':'print erro.png','anexo_base64':'data:image/png;base64,'+b64})
+ assert r.status_code==201,r.text
+ d=r.json();assert d['tipo']=='reparo' and d['ideia']['status']=='reparo'
+ assert 'visão externa' in d['resposta'] and '2×3' in d['resposta']
+ anexo=d['anexo'];assert anexo['tipo']=='image/png' and anexo['largura']==2 and anexo['altura']==3
+ url='/api/minha-ideia/anexos/'+str(anexo['id'])
+ assert c.get(url,headers=h).content==png
+ assert c.get(url,headers=ha).status_code==200
+ assert c.get(url,headers=h2).status_code==403
+ assert c.get(url).status_code==401
+ caixa=c.get('/api-admin/ideias',headers=ha).json()
+ assert caixa['reparos']>=1
+ assert [i for i in caixa['items'] if i['id']==d['ideia']['id']][0]['anexo']['id']==anexo['id']
+ assert c.patch('/api-admin/ideias/'+str(d['ideia']['id']),headers=ha,json={'status':'feita'}).json()['ideia']['status']=='feita'
+ msgs=c.get('/api/minha-ideia',headers=h).json()['mensagens']
+ assert any('Reparo/pedido feito' in m['texto'] for m in msgs)
+ # so foto sem texto -> pendente; tema claro com print -> feito so na conta
+ r=c.post('/api/minha-ideia',headers=h,json={'texto':'','anexo_nome':'foto.jpg','anexo_base64':'/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q=='})
+ assert r.json()['ideia']['status']=='pendente' and r.json()['anexo']['tipo']=='image/jpeg'
+ r=c.post('/api/minha-ideia',headers=h,json={'texto':'Quero o tema roxo na interface','anexo_nome':'print.webp','anexo_base64':'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'})
+ assert r.json()['tipo']=='feito' and r.json()['tema']=='roxo' and r.json()['anexo']['tipo']=='image/webp'
+ assert c.get('/api/me',headers=h).json()['tema']=='roxo'
+ assert c.get('/api/me',headers=h2).json()['tema']==''
+ # formulario/programacao -> pendente de autorizacao
+ r=c.post('/api/minha-ideia',headers=h,json={'texto':'Quero mudar o formulário de ofertas com campo novo'})
+ assert r.json()['ideia']['status']=='pendente'
+ # admin nao usa chat do cliente; invalidos
+ assert c.post('/api/minha-ideia',headers=ha,json={'texto':'teste admin'}).status_code==403
+ falso=base64.b64encode(b'GIF89a'+b'\x00'*50).decode()
+ assert c.post('/api/minha-ideia',headers=h,json={'texto':'segue print','anexo_nome':'x.png','anexo_base64':falso}).status_code==400
+ grande=base64.b64encode(png+b'\x00'*(3*1024*1024)).decode()
+ assert c.post('/api/minha-ideia',headers=h,json={'texto':'segue print','anexo_nome':'x.png','anexo_base64':grande}).status_code==413
+ html=c.get('/').text
+ for trecho in ['+ 📎 Foto/print','ideia_anexo','anexoPreview','escolherAnexoIdeia','reparo automático']:
+  assert trecho in html,trecho
