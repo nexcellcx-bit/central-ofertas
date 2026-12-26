@@ -1,18 +1,453 @@
-<!doctype html><html lang=pt-BR><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>IDEIA TECNOLOGIA — Central de Ofertas</title><style>
-body{font-family:system-ui;margin:0;background:#f6f8fc;color:#10233f}header{background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff;padding:28px}h1{margin:0}.slogan{color:#ffb02e;font-weight:700}main{max-width:1100px;margin:auto;padding:18px}.bar{display:flex;gap:8px;flex-wrap:wrap}input,select,textarea,button{padding:12px;border-radius:10px;border:1px solid #ccd6e4}button{background:#ff7a00;color:#fff;border:0;font-weight:700;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:16px}.card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 4px 18px #0001}.card img{width:100%;height:170px;object-fit:cover;border-radius:12px;background:#e8eef7}.price{font-size:26px;font-weight:800;color:#07823b}.old{text-decoration:line-through;color:#888}.tag{background:#fff1df;color:#a34d00;padding:3px 8px;border-radius:20px;font-size:12px}section{background:#fff;border-radius:16px;padding:16px;margin-top:18px}.hidden{display:none}#ideiaBtn{position:fixed;right:16px;bottom:16px;border-radius:30px;box-shadow:0 6px 20px #0004}
-</style></head><body><header><h1>IDEIA TECNOLOGIA</h1><div class=slogan>Central de Ofertas — Todas as ofertas. Um só lugar.</div><p>Links de afiliado identificados. Pagamento e entrega no marketplace.</p></header><main>
-<div class=bar><input id=q placeholder="Buscar produto..." style=flex:1><select id=cat><option value="">Categorias</option></select><select id=market><option value="">Marketplaces</option></select><button onclick=load()>Buscar</button></div>
-<div id=grid class=grid></div>
-<section><h2>Entrar / DEMO 14 dias</h2><div class=bar><input id=email placeholder="E-mail"><input id=pass type=password placeholder="Senha"><button onclick=login()>Entrar</button></div><hr><div class=bar><input id=nome placeholder=Nome><input id=empresa placeholder=Empresa><input id=whats placeholder=WhatsApp><input id=senha type=password placeholder="Criar senha"><input id=senha2 type=password placeholder="Repetir senha"><button onclick=cadastro()>Criar DEMO</button></div><p id=msg></p></section>
-<section id=painel class=hidden><h2>Meu painel</h2><div class=bar><input id=title placeholder="Produto"><input id=price type=number step=.01 placeholder=Preço><input id=old type=number step=.01 placeholder="Preço antigo"><input id=coupon placeholder=Cupom><input id=link placeholder="Link oficial afiliado" style=flex:1><button onclick=addOffer()>Adicionar oferta</button></div><p id=stats></p></section>
-</main><button id=ideiaBtn class=hidden onclick=ideia()>💡 MINHA IDEIA!</button><script>
-let slug=new URLSearchParams(location.search).get('loja')||'ideia',token=localStorage.token||'';
-async function api(u,o={}){o.headers={...(o.headers||{}),'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})};let r=await fetch(u,o),d=await r.json();if(!r.ok)throw Error(d.detail||'Erro');return d}
-async function load(){let d=await api(`/api/vitrine/${slug}?q=${encodeURIComponent(q.value)}&category=${cat.value}&marketplace=${market.value}`);cat.innerHTML='<option value="">Categorias</option>'+d.categorias.map(x=>`<option>${x}</option>`).join('');market.innerHTML='<option value="">Marketplaces</option>'+d.marketplaces.map(x=>`<option>${x}</option>`).join('');grid.innerHTML=d.ofertas.map(o=>`<article class=card>${o.image_url?`<img src="${o.image_url}">`:''}<span class=tag>${o.marketplace}</span> ${o.coupon?`<span class=tag>Cupom ${o.coupon}</span>`:''}<h3>${o.title}</h3><div class=old>${o.old_price?'R$ '+o.old_price.toFixed(2).replace('.',','):''}</div><div class=price>R$ ${o.price.toFixed(2).replace('.',',')}</div><p>${o.discount?o.discount+'% OFF · ':''}${o.category}</p><a href="/ir/${o.id}"><button>Comprar oferta</button></a> <button onclick="alerta(${o.id})">🔔 Alerta de preço</button><small><br>${o.affiliate_disclosure}</small></article>`).join('')||'<p>Nenhuma oferta cadastrada ainda.</p>'}
-async function login(){try{let d=await api('/api/login',{method:'POST',body:JSON.stringify({username:email.value,password:pass.value})});token=d.token;localStorage.token=token;slug=d.slug;painel.classList.remove('hidden');ideiaBtn.classList.remove('hidden');msg.textContent='Bem-vindo, '+d.empresa;load()}catch(e){msg.textContent=e.message}}
-async function cadastro(){try{let d=await api('/api/cadastro',{method:'POST',body:JSON.stringify({nome:nome.value,empresa:empresa.value,email:email.value,whatsapp:whats.value,senha:senha.value,repita_senha:senha2.value})});token=d.token;localStorage.token=token;slug=d.slug;painel.classList.remove('hidden');ideiaBtn.classList.remove('hidden');msg.textContent='DEMO criado. Sua vitrine: ?loja='+slug;load()}catch(e){msg.textContent=e.message}}
-async function addOffer(){await api('/api/ofertas',{method:'POST',body:JSON.stringify({title:title.value,price:+price.value,old_price:+old.value,coupon:coupon.value,marketplace:'Outro',affiliate_url:link.value})});load()}
-async function alerta(id){let c=prompt('Seu e-mail ou WhatsApp');let p=prompt('Avisar abaixo de quanto?');if(c&&p){let d=await api('/api/alerta/'+id,{method:'POST',body:JSON.stringify({contact:c,target_price:+p.replace(',','.')})});alert(d.aviso)}}
-async function ideia(){let t=prompt('MINHA IDEIA! Digite sua dúvida ou ideia do sistema:');if(t){let d=await api('/api/minha-ideia',{method:'POST',body:JSON.stringify({texto:t})});alert('Rafael: '+d.resposta)}}
-load();
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071a33"><title>IDEIA TECNOLOGIA — Central de Ofertas</title><style>
+*{box-sizing:border-box}body{font-family:system-ui;margin:0;background:#f6f8fc;color:#10233f}
+button{padding:12px 16px;border-radius:10px;border:0;background:#ff7a00;color:#fff;font-weight:700;cursor:pointer;font-size:15px}
+button.ok{background:#16a34a}button.navy{background:#0b4f8a}button.sec{background:#e8eef7;color:#10233f}button.sm{padding:8px 12px;font-size:13px}button:disabled{opacity:.6}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #ccd6e4;font-size:15px;background:#fff;color:#111827;margin:4px 0 10px}
+label{font-weight:600;font-size:14px}.eye{position:relative}.eye button{position:absolute;right:4px;top:6px;background:none;padding:6px;font-size:18px}
+#loading{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#071a33;color:#fff;font-weight:700;text-align:center;padding:20px}
+#login{min-height:100vh;display:none;background:#071a33}
+#login .brand{flex:1.1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;color:#fff;text-align:center;background:radial-gradient(700px 420px at 30% 20%,#ff7a0055,transparent),linear-gradient(150deg,#071a33,#0b4f8a 60%,#123a75)}
+#login .brand .logo{font-size:64px}#login .brand h1{font-size:30px;margin:14px 0 4px;letter-spacing:.5px}#login .brand h1 span{color:#ffb02e}
+#login .brand p{color:#bfdbfe;margin:4px 0}.slogan{color:#ffb02e;font-weight:800;font-size:18px}
+#login .form{flex:1;display:flex;align-items:center;justify-content:center;background:#fff;padding:24px}
+#login .box{width:min(400px,100%)}#login .box h2{color:#0f2a52;margin:0 0 4px;font-size:26px}#login .box small{color:#64748b}
+#loginMsg,#cadMsg{color:#b91c1c;font-weight:600;min-height:20px}.ver{color:#94a3b8;font-size:12px;text-align:center;margin-top:14px}
+#app{display:none;min-height:100vh}
+#side{position:fixed;left:0;top:0;bottom:0;width:250px;background:linear-gradient(180deg,#071a33,#0b4f8a);color:#fff;padding:18px 12px;z-index:40;overflow:auto}
+#side .logo{text-align:center;font-weight:900;font-size:18px;margin-bottom:6px}#side .logo span{color:#ffb02e}
+#side .slogan2{text-align:center;color:#bfdbfe;font-size:12px;margin-bottom:16px}
+#menu button{display:block;width:100%;text-align:left;background:transparent;color:#fff;padding:12px;border-radius:10px;margin:2px 0}
+#menu button.on,#menu button:hover{background:#ffffff26}
+#side .foot{margin-top:18px;font-size:12px;color:#bfdbfe;text-align:center}
+main{margin-left:250px;padding:0 18px 90px;max-width:1150px}
+topbar{display:flex;gap:10px;align-items:center;background:#fff;margin:0 -18px;padding:12px 18px;border-bottom:3px solid #ff7a00;position:sticky;top:0;z-index:10}
+topbar h2{margin:0;color:#0f2a52;font-size:21px;flex:1}
+#backBtn{background:#ff7a00;color:#fff;width:44px;height:44px;min-width:44px;padding:0;font-size:24px;line-height:1;border-radius:12px}
+#burger{display:none;background:#0b4f8a}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 18px #0001;margin-top:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px}
+.kpi{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 18px #0001;border-top:5px solid #ff7a00}.kpi b{font-size:24px;color:#0f2a52;display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:16px}
+.offer{background:#fff;border-radius:16px;padding:14px;box-shadow:0 4px 18px #0001}.offer img{width:100%;height:170px;object-fit:cover;border-radius:12px;background:#e8eef7}
+.price{font-size:26px;font-weight:800;color:#07823b}.old{text-decoration:line-through;color:#888}
+.tag{background:#fff1df;color:#a34d00;padding:3px 8px;border-radius:20px;font-size:12px;font-weight:700}
+.badge{background:#e8eef7;color:#334155;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700}.badge.green{background:#dcfce7;color:#166534}.badge.red{background:#fee2e2;color:#991b1b}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bar input,.bar select{width:auto;margin:0}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.empty{color:#64748b}
+#toast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:#0f2a52;color:#fff;padding:13px 20px;border-radius:14px;z-index:99;font-weight:700;max-width:92vw;text-align:center}
+#btnMinhaIdeia{display:none;position:fixed;right:16px;bottom:18px;z-index:60;background:#f59e0b;color:#111827;border-radius:999px;padding:15px 20px;font-weight:900;box-shadow:0 6px 20px #0004}
+#publico{display:none}header.pub{background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff;padding:28px}header.pub h1{margin:0}
+.pubmain{max-width:1100px;margin:auto;padding:18px}
+html[data-tema="verde"] topbar{border-bottom-color:#16a34a}html[data-tema="verde"] #backBtn{background:#16a34a}html[data-tema="verde"] .kpi{border-top-color:#16a34a}
+html[data-tema="roxo"] topbar{border-bottom-color:#7c3aed}html[data-tema="roxo"] #backBtn{background:#7c3aed}html[data-tema="roxo"] .kpi{border-top-color:#7c3aed}
+html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="vermelho"] #backBtn{background:#dc2626}html[data-tema="vermelho"] .kpi{border-top-color:#dc2626}
+@media(max-width:820px){#side{transform:translateX(-100%);transition:.25s}#side.open{transform:none;box-shadow:0 0 40px #0008}main{margin-left:0;padding:0 12px 90px}topbar{margin:0 -12px;padding:10px 12px}#burger{display:block}#login{flex-direction:column}#login .brand{padding:20px}#login .brand .logo{font-size:44px}#login .brand h1{font-size:23px}.f2{grid-template-columns:1fr}}
+</style></head><body>
+<div id="loading">Carregando o sistema…<br><small style="color:#bfdbfe">servidor gratuito acordando, pode levar até 1 minuto</small></div>
+
+<section id="login">
+ <div class="brand"><div class="logo">🏷️</div>
+  <h1>IDEIA TECNOLOGIA<br><span>CENTRAL DE OFERTAS</span></h1>
+  <p class="slogan">Todas as ofertas. Um só lugar.</p>
+  <p>Links de afiliado identificados. Pagamento e entrega no marketplace.</p></div>
+ <div class="form"><div class="box">
+  <div id="loginBox">
+  <h2>Entrar no sistema</h2><small>Administrador ou cliente cadastrado.</small><br><br>
+  <label>Usuário ou e-mail</label><input id="luser" autocomplete="username" placeholder="Seu usuário ou e-mail">
+  <label>Senha</label><div class="eye"><input id="lpass" type="password" autocomplete="current-password" placeholder="Sua senha">
+  <button type="button" onclick="toggleEye()" aria-label="Mostrar senha">👁️</button></div>
+  <p id="loginMsg"></p>
+  <button id="btnLogin" style="width:100%;padding:14px;font-size:16px" onclick="doLogin()">Entrar</button>
+  <button class="ok" style="width:100%;padding:14px;font-size:16px;margin-top:10px;background:#16a34a" onclick="mostrarCadastro()">NÃO SOU CLIENTE</button>
+  <p style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Crie sua conta DEMO e teste <b>14 dias grátis</b>, no seu painel separado, isolado do administrativo. Os valores só aparecem quando o teste concluir.</p></div>
+  <div id="cadastroBox" style="display:none">
+  <h2>Criar conta DEMO — teste grátis de 14 dias</h2><small>Seu painel é separado: você vê só os dados da sua empresa.</small><br><br>
+  <label>Seu nome*</label><input id="c_nome" autocomplete="name">
+  <label>Empresa*</label><input id="c_empresa" autocomplete="organization">
+  <label>E-mail*</label><input id="c_email" type="email" autocomplete="email" placeholder="voce@empresa.com.br">
+  <label>WhatsApp*</label><input id="c_whats" type="tel" inputmode="tel" maxlength="15" placeholder="(99) 99999-9999" oninput="this.value=mascaraTel(this.value)">
+  <label>Senha* (mín. 8, letras e números)</label><div class="eye"><input id="c_senha" type="password" autocomplete="new-password"><button type="button" onclick="toggleEyeId('c_senha')" aria-label="Mostrar senha">👁️</button></div>
+  <label>Repita a senha*</label><div class="eye"><input id="c_senha2" type="password" autocomplete="new-password"><button type="button" onclick="toggleEyeId('c_senha2')" aria-label="Mostrar senha">👁️</button></div>
+  <label>O que você deseja que aconteça no sistema?*</label>
+  <textarea id="c_desejo" rows="4" placeholder="Escreva ou fale no microfone: o que você precisa, quer controlar, melhorar ou ajustar para a sua empresa."></textarea>
+   <button type="button" class="navy" style="width:100%;padding:12px;margin-top:6px" onclick="falarParaCampo('c_desejo',this)">🎤 Falar minha ideia</button>
+  <p id="cadMsg"></p>
+  <button id="btnCadastro" class="ok" style="width:100%;padding:14px;font-size:16px;background:#16a34a" onclick="doCadastro()">Criar conta DEMO e testar 14 dias</button>
+  <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
+  <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
+  <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">1.1.0</span> · IDEIA TECNOLOGIA</p>
+ </div></div>
+</section>
+
+<div id="publico">
+ <header class="pub"><h1>IDEIA TECNOLOGIA</h1><div class="slogan">Central de Ofertas — Todas as ofertas. Um só lugar.</div>
+ <p id="pubLoja">Links de afiliado identificados. Pagamento e entrega no marketplace.</p>
+ <button class="sec" onclick="irLogin()">Entrar no sistema</button></header>
+ <div class="pubmain">
+  <div class="bar"><input id="pq" placeholder="Buscar produto..." style="flex:1;min-width:180px"><select id="pcat"><option value="">Categorias</option></select><select id="pmarket"><option value="">Marketplaces</option></select><button onclick="loadPublico()">Buscar</button></div>
+  <div id="pgrid" class="grid"></div>
+ </div>
+</div>
+
+<div id="app">
+ <aside id="side">
+  <div class="logo">🏷️ IDEIA <span>TECNOLOGIA</span><br>CENTRAL DE OFERTAS</div>
+  <div class="slogan2">Todas as ofertas. Um só lugar.</div>
+  <nav id="menu"></nav>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">1.1.0</span><br><br>
+  <button class="sec sm" onclick="logout()">Sair</button></div>
+ </aside>
+ <main>
+  <topbar><button id="backBtn" onclick="voltar()" aria-label="Voltar" title="Voltar para a aba anterior" style="display:none">←</button><button id="burger" onclick="toggleMenu()">☰</button>
+   <h2 id="title">Painel</h2>
+   <button class="navy sm" onclick="refresh()">⟳ Atualizar</button></topbar>
+  <div id="trialBanner"></div><div id="view"></div>
+ </main>
+ <button id="btnMinhaIdeia" onclick="go('solicitacao')">💡 MINHA IDEIA!</button>
+</div>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
+const num=v=>Number(v||0).toLocaleString('pt-BR');
+const dinheiro=v=>Number(String(v||'0').replace(/\./g,'').replace(',','.'))||0;
+let token=sessionStorage.getItem('central_token')||'', me=null, tela='painel', historico=[];
+localStorage.removeItem('token'); /* sessão antiga não pula o login: igual DJ, só a sessão da aba vale */
+const MENU=[['painel','🏠 Painel'],['ofertas','🏷️ Minhas ofertas'],['vitrine','🛍️ Minha vitrine'],
+['integracoes','🔌 Integrações e afiliados'],['financeiro','💰 Financeiro'],['plano','💳 Meu plano'],
+['solicitacao','💡 MINHA IDEIA!'],['ideias','💡 Ideias dos clientes'],['config','⚙️ Configurações']];
+const MARKETS=["Mercado Livre","Shopee","Amazon","Magazine Luiza","AliExpress","SHEIN","Casas Bahia","KaBuM!","Outro"];
+async function api(path,opt={}){const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});
+ if(r.status===401&&token&&!path.startsWith('/api/login')){logout();throw new Error('Sessão expirada. Entre de novo.')}
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Erro no servidor.');return d}
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3400)}
+function toggleEye(){toggleEyeId('lpass')}
+function toggleEyeId(id){const i=$(id);i.type=i.type==='password'?'text':'password';i.focus()}
+function mostrarCadastro(){$('loginBox').style.display='none';$('cadastroBox').style.display='block';$('c_nome').focus()}
+function mostrarLogin(){$('cadastroBox').style.display='none';$('loginBox').style.display='block';$('luser').focus()}
+function irLogin(){$('publico').style.display='none';$('loading').style.display='none';$('login').style.display='flex';mostrarLogin()}
+async function doCadastro(){const nome=$('c_nome').value.trim(),empresa=$('c_empresa').value.trim(),email=$('c_email').value.trim(),whats=$('c_whats').value,senha=$('c_senha').value,senha2=$('c_senha2').value,desejo=$('c_desejo').value.trim();
+ const msg=$('cadMsg');msg.textContent='';
+ if(!nome||!empresa||!email||soDigitos(whats).length<10||!desejo){msg.textContent='Preencha nome, empresa, e-mail, WhatsApp com DDD e o que você deseja.';return}
+ if(senha.length<8||!/[A-Za-z]/.test(senha)||!/[0-9]/.test(senha)){msg.textContent='A senha precisa ter pelo menos 8 caracteres, com letras e números.';return}
+ if(senha!==senha2){msg.textContent='As senhas não conferem. Digite a mesma senha nos dois campos.';$('c_senha2').focus();return}
+ const b=$('btnCadastro');b.disabled=true;b.textContent='Criando sua conta…';
+ try{const d=await api('/api/cadastro',{method:'POST',body:JSON.stringify({nome,empresa,email,whatsapp:whats,senha,repita_senha:senha2,desejo})});
+  token=d.token;sessionStorage.setItem('central_token',token);await boot();toast('✅ Conta DEMO criada! Teste de 14 dias liberado.')}
+ catch(e){msg.textContent=e.message}finally{b.disabled=false;b.textContent='Criar conta DEMO e testar 14 dias'}}
+async function doLogin(){if(!$('luser').value.trim()){$('loginMsg').textContent='Digite o usuário ou e-mail.';$('luser').focus();return}
+ if(!$('lpass').value){$('loginMsg').textContent='Digite a senha.';$('lpass').focus();return}
+ const b=$('btnLogin');b.disabled=true;b.textContent='Entrando…';$('loginMsg').textContent='';
+ try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('luser').value.trim(),password:$('lpass').value})});
+  token=d.token;sessionStorage.setItem('central_token',token);$('lpass').value='';await boot();
+ }catch(e){$('loginMsg').textContent=e.message}finally{b.disabled=false;b.textContent='Entrar'}}
+$('lpass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
+['luser','lpass'].forEach(id=>$(id).addEventListener('input',()=>$('loginMsg').textContent=''));
+function aplicarTema(tema){const t=tema||(me&&!me.is_admin?me.tema:'')||'';
+ if(t)document.documentElement.dataset.tema=t;else delete document.documentElement.dataset.tema}
+function logout(){me=null;aplicarTema('');token='';historico=[];tela='painel';sessionStorage.removeItem('central_token');
+ $('btnMinhaIdeia').style.display='none';$('app').style.display='none';$('publico').style.display='none';
+ $('loading').style.display='none';$('login').style.display='flex';mostrarLogin()}
+async function boot(){me=await api('/api/me');aplicarTema();
+ $('loading').style.display='none';$('login').style.display='none';$('publico').style.display='none';$('app').style.display='block';
+ $('who').textContent=(me.nome||me.usuario)+' · '+me.papel+(me.empresa?' · '+me.empresa:'');
+ $('verApp').textContent=me.versao;$('verLogin').textContent=me.versao;
+ $('trialBanner').innerHTML=me.demo?`<div class="card" style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-weight:700">🧪 DEMO${me.empresa?' — '+esc(me.empresa):''}: faltam ${me.dias_restantes} dia(s), até ${new Date(me.teste_ate).toLocaleDateString('pt-BR')}. Os valores aparecem quando o teste concluir.</div>`:'';
+ const menuVisivel=me.is_admin?MENU.filter(m=>m[0]!=='solicitacao'):MENU.filter(m=>m[0]!=='ideias');
+ $('menu').innerHTML=menuVisivel.map(m=>`<button data-t="${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('');
+ $('btnMinhaIdeia').style.display=me.is_admin?'none':'block';
+ historico=[];go('painel')}
+function toggleMenu(){$('side').classList.toggle('open')}
+function atualizarVoltar(){$('backBtn').style.display=tela==='painel'?'none':''}
+function voltar(){go(historico.pop()||'painel',{voltar:true})}
+function go(t,opt={}){if(t!==tela&&!opt.voltar)historico.push(tela);tela=t;$('side').classList.remove('open');atualizarVoltar();
+ document.querySelectorAll('#menu button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+ $('title').textContent=(MENU.find(m=>m[0]===t)||[])[1]?.replace(/^\S+\s/,'')||t;
+ ({painel:vPainel,ofertas:vOfertas,vitrine:vVitrine,integracoes:vIntegracoes,financeiro:vFinanceiro,
+   plano:vPlano,solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
+async function refresh(){try{await boot();toast('Atualizado.')}catch(e){toast(e.message)}}
+function linkVitrine(){return location.origin+'/?loja='+(me?me.slug:'ideia')}
+async function vPainel(){let fin={},ofs=[];try{fin=await api('/api/financeiro');ofs=(await api('/api/ofertas')).items}catch(e){}
+ $('view').innerHTML=`<div class="kpis">
+  <div class="kpi"><span>🏷️ Ofertas cadastradas</span><b>${num(ofs.length)}</b></div>
+  <div class="kpi"><span>👆 Cliques nas ofertas</span><b>${num(fin.cliques)}</b></div>
+  <div class="kpi"><span>💰 Comissões pendentes</span><b>${brl(fin.comissoes_pendentes)}</b></div>
+  <div class="kpi"><span>✅ Comissões recebidas</span><b>${brl(fin.comissoes_recebidas)}</b></div></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🛍️ Sua vitrine pública</h3>
+  <p>Compartilhe este link: o cliente vê suas ofertas sem precisar entrar no sistema.</p>
+  <input readonly value="${esc(linkVitrine())}" onclick="this.select()">
+  <div class="bar"><button onclick="go('ofertas')">🏷️ Cadastrar oferta</button>
+  <button class="navy" onclick="go('vitrine')">🛍️ Ver minha vitrine</button>
+  <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(linkVitrine())}');toast('Link copiado.')">📋 Copiar link</button></div>
+  <p><small>Comissão só conta como recebida quando confirmada pelo marketplace parceiro. Nada é simulado.</small></p></div>`}
+function offerCard(o){return `<article class="offer">${o.image_url?`<img src="${esc(o.image_url)}" alt="">`:''}
+ <span class="tag">${esc(o.marketplace)}</span> ${o.coupon?`<span class="tag">Cupom ${esc(o.coupon)}</span>`:''}
+ ${o.flash?'<span class="tag">⚡ Relâmpago</span>':''}${o.featured?'<span class="tag">⭐ Destaque</span>':''}
+ <h3>${esc(o.title)}</h3>${o.description?`<p>${esc(o.description)}</p>`:''}
+ <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
+ <p>${o.discount?o.discount+'% OFF · ':''}${esc(o.category)}${o.freight?' · frete '+brl(o.freight):''}</p>
+ <a href="/ir/${o.id}" target="_blank" rel="noopener"><button>Comprar oferta</button></a>
+ <button class="sec" onclick="alerta(${o.id})">🔔 Alerta de preço</button>
+ ${o.group_key?`<button class="navy" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar preços</button>`:''}
+ <small><br>${esc(o.affiliate_disclosure)}</small></article>`}
+async function comparar(group){const slug=me?me.slug:(new URLSearchParams(location.search).get('loja')||'ideia');
+ try{const d=await api(`/api/comparador/${encodeURIComponent(slug)}/${encodeURIComponent(group)}`);
+  toast(d.items.length?('Menor preço: '+brl(d.menor_preco)+' em '+d.items[0].marketplace+' ('+d.items.length+' loja(s) comparadas)'):'Sem outras lojas neste grupo ainda.')
+ }catch(e){toast(e.message)}}
+async function alerta(id){const c=prompt('Seu e-mail ou WhatsApp');if(!c)return;
+ const p=prompt('Avisar abaixo de quanto? (ex.: 79,90)');if(!p)return;
+ try{const d=await api('/api/alerta/'+id,{method:'POST',body:JSON.stringify({contact:c,target_price:dinheiro(p)})});alert(d.aviso)}catch(e){alert(e.message)}}
+async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🏷️ Nova oferta</h3>
+  <label>Produto*</label><input id="o_title" placeholder="Nome do produto">
+  <label>Descrição</label><input id="o_desc">
+  <div class="f2"><div><label>Categoria</label><input id="o_cat" value="Geral"></div>
+  <div><label>Marketplace*</label><select id="o_market">${MARKETS.map(m=>`<option>${m}</option>`).join('')}</select></div></div>
+  <div class="f2"><div><label>Preço (R$)*</label><input id="o_price" inputmode="decimal" placeholder="79,90"></div>
+  <div><label>Preço antigo (R$)</label><input id="o_old" inputmode="decimal" placeholder="129,90"></div></div>
+  <div class="f2"><div><label>Frete (R$)</label><input id="o_freight" inputmode="decimal" placeholder="0,00"></div>
+  <div><label>Cupom</label><input id="o_coupon" placeholder="IDEIA10"></div></div>
+  <label>Link oficial de afiliado*</label><input id="o_link" placeholder="https://...">
+  <label>Foto (endereço da imagem)</label><input id="o_img" placeholder="https://...">
+  <label>Grupo do comparador (mesmo produto em várias lojas)</label><input id="o_group" placeholder="ex.: fone-x">
+  <label><input type="checkbox" id="o_featured" style="width:auto"> ⭐ Destaque</label>
+  <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
+  <button onclick="addOffer()" style="margin-top:10px">Adicionar oferta</button></div>
+ <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>
+   <h3>${esc(o.title)}</h3><div class="price">${brl(o.price)}</div>
+   <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
+   <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
+   <button class="sec sm" onclick="delOffer(${o.id})">🗑️ Excluir</button></article>`).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}</div>`}
+async function addOffer(){try{await api('/api/ofertas',{method:'POST',body:JSON.stringify({
+ title:$('o_title').value.trim(),description:$('o_desc').value.trim(),category:$('o_cat').value.trim()||'Geral',
+ marketplace:$('o_market').value,price:dinheiro($('o_price').value),old_price:dinheiro($('o_old').value),
+ freight:dinheiro($('o_freight').value),coupon:$('o_coupon').value.trim(),image_url:$('o_img').value.trim(),
+ affiliate_url:$('o_link').value.trim(),group_key:$('o_group').value.trim(),
+ featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0})});
+ toast('Oferta cadastrada ✅');vOfertas()}catch(e){toast(e.message)}}
+async function delOffer(id){if(!confirm('Excluir esta oferta da vitrine?'))return;
+ try{await api('/api/ofertas/'+id,{method:'DELETE'});toast('Oferta excluída.');vOfertas()}catch(e){toast(e.message)}}
+async function vVitrine(){$('view').innerHTML=`<div class="card"><div class="bar">
+ <input id="vq" placeholder="Buscar produto..." style="flex:1;min-width:180px">
+ <select id="vcat"><option value="">Categorias</option></select>
+ <select id="vmarket"><option value="">Marketplaces</option></select>
+ <button onclick="loadVitrine()">Buscar</button></div>
+ <p><small>Esta é a vitrine que o cliente vê pelo link público: ${esc(linkVitrine())}</small></p></div>
+ <div id="vgrid" class="grid"></div>`;loadVitrine()}
+async function loadVitrine(){const slug=me?me.slug:'ideia';
+ const d=await api(`/api/vitrine/${encodeURIComponent(slug)}?q=${encodeURIComponent($('vq').value)}&category=${encodeURIComponent($('vcat').value)}&marketplace=${encodeURIComponent($('vmarket').value)}`);
+ $('vcat').innerHTML='<option value="">Categorias</option>'+d.categorias.map(x=>`<option>${esc(x)}</option>`).join('');
+ $('vmarket').innerHTML='<option value="">Marketplaces</option>'+d.marketplaces.map(x=>`<option>${esc(x)}</option>`).join('');
+ $('vgrid').innerHTML=d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}
+async function loadPublico(){const slug=new URLSearchParams(location.search).get('loja')||'ideia';
+ try{const d=await api(`/api/vitrine/${encodeURIComponent(slug)}?q=${encodeURIComponent($('pq').value)}&category=${encodeURIComponent($('pcat').value)}&marketplace=${encodeURIComponent($('pmarket').value)}`);
+  aplicarTema(d.theme||'');
+  $('pubLoja').textContent=(d.loja||'Central de Ofertas')+' — links de afiliado identificados. Pagamento e entrega no marketplace.';
+  $('pcat').innerHTML='<option value="">Categorias</option>'+d.categorias.map(x=>`<option>${esc(x)}</option>`).join('');
+  $('pmarket').innerHTML='<option value="">Marketplaces</option>'+d.marketplaces.map(x=>`<option>${esc(x)}</option>`).join('');
+  $('pgrid').innerHTML=d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>';
+ }catch(e){$('pgrid').innerHTML='<p class="empty">'+esc(e.message)+'</p>'}}
+async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes')).items}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🔌 Integrações e afiliados</h3>
+ <p>Cole só credenciais oficiais do programa de afiliados. Ficam cifradas no sistema, nunca aparecem de novo e nada é validado ou simulado sem a conta oficial.</p></div>
+ ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.marketplace)}
+  <span class="badge ${r.credenciais_salvas?'green':'red'}">${esc(r.status)}</span></h3>
+  <label>Seu código/ID de afiliado</label><input id="int_id_${i}" value="${esc(r.affiliate_id)}">
+  <label>Credenciais oficiais (cole só aqui dentro)</label>
+  <div class="eye"><input id="int_cred_${i}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvas — cole outras só para trocar':'Cole as credenciais oficiais'}">
+  <button type="button" onclick="toggleEyeId('int_cred_${i}')" aria-label="Mostrar credenciais">👁️</button></div>
+  <button onclick="salvarIntegracao(${i},'${esc(r.marketplace)}')">Salvar ${esc(r.marketplace)}</button></div>`).join('')}`}
+async function salvarIntegracao(i,marketplace){try{const d=await api('/api/integracoes',{method:'PUT',body:JSON.stringify({
+ marketplace,affiliate_id:$('int_id_'+i).value.trim(),credentials:$('int_cred_'+i).value})});
+ toast('✅ '+d.status);vIntegracoes()}catch(e){toast(e.message)}}
+async function vFinanceiro(){let fin={items:[]};try{fin=await api('/api/financeiro')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="kpis">
+  <div class="kpi"><span>👆 Cliques</span><b>${num(fin.cliques)}</b></div>
+  <div class="kpi"><span>💰 Comissões pendentes</span><b>${brl(fin.comissoes_pendentes)}</b></div>
+  <div class="kpi"><span>✅ Comissões recebidas</span><b>${brl(fin.comissoes_recebidas)}</b></div></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">Lançar no financeiro</h3>
+  <div class="f2"><div><label>Tipo</label><select id="f_kind"><option value="comissao">Comissão</option><option value="despesa">Despesa</option><option value="outro">Outro</option></select></div>
+  <div><label>Marketplace</label><select id="f_market"><option value=""></option>${MARKETS.map(m=>`<option>${m}</option>`).join('')}</select></div></div>
+  <label>Descrição*</label><input id="f_desc">
+  <div class="f2"><div><label>Valor (R$)*</label><input id="f_amount" inputmode="decimal" placeholder="10,00"></div>
+  <div><label>Situação</label><select id="f_status"><option value="pendente">Pendente</option><option value="recebida">Recebida</option><option value="paga">Paga</option></select></div></div>
+  <button onclick="addFinanceiro()">Lançar</button>
+  <p><small>Lançamento manual ou confirmado pelo parceiro. Comissão só é recebida quando o marketplace confirma — nada simulado.</small></p></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">Lançamentos</h3>
+  ${(fin.items||[]).map(r=>`<p><b>${esc(r.description)}</b> · ${esc(r.kind)} ${r.marketplace?'· '+esc(r.marketplace):''}
+   · ${brl(r.amount)} <span class="badge ${r.status==='recebida'?'green':''}">${esc(r.status)}</span> <small>(${esc(r.source)})</small></p>`).join('')||'<p class="empty">Nenhum lançamento ainda.</p>'}</div>`}
+async function addFinanceiro(){try{await api('/api/financeiro',{method:'POST',body:JSON.stringify({
+ kind:$('f_kind').value,marketplace:$('f_market').value,description:$('f_desc').value.trim(),
+ amount:dinheiro($('f_amount').value),status:$('f_status').value,source:'manual'})});
+ toast('Lançado ✅');vFinanceiro()}catch(e){toast(e.message)}}
+async function vPlano(){let d={planos:{}};try{d=await api('/api/planos')}catch(e){toast(e.message)}
+ const nomes={gratuito:'Gratuito',pro:'Plano Pro',premium:'Plano Premium'};
+ $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">💳 Meu plano</h3>
+ ${d.demo?`<p>🧪 Você está no <b>DEMO de 14 dias</b>${me.dias_restantes!=null?' — faltam '+me.dias_restantes+' dia(s)':''}. Os valores só aparecem quando o teste concluir.</p>`:''}
+ ${Object.entries(d.planos||{}).map(([k,v])=>`<p><b>${esc(nomes[k]||k)}</b>: ${v==null?'valor aparece ao concluir o DEMO':brl(v)+'/mês'}</p>`).join('')}
+ ${d.aviso?`<p><small>${esc(d.aviso)}</small></p>`:''}</div>`}
+async function vMinhaIdeia(){let items=[];try{items=(await api('/api/minha-ideia')).items}catch(e){}
+ $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">💡 MINHA IDEIA! — conversa com o Rafael</h3>
+ <p><small>O Rafael atende só sistema, configuração e programação. Mudança individual na sua conta só após autorização do administrador Renilson — sem promessa de preço ou prazo.</small></p>
+ <div id="chatIdeia" style="max-height:46vh;overflow:auto;padding:6px 2px">
+ ${items.map(c=>`<div style="display:flex;justify-content:${c.sender==='cliente'?'flex-end':'flex-start'};margin:8px 0">
+   <div style="max-width:85%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;line-height:1.45;${c.sender==='cliente'?'background:#f59e0b;color:#111827':'background:#eef4ff;color:#0f2a52'}">
+   <small style="font-weight:900;opacity:.75">${c.sender==='cliente'?'Você':c.sender==='admin'?'Administrador Renilson':'Rafael'}</small><br>${esc(c.texto)}</div></div>`).join('')||'<p class="empty">Pergunte uma dúvida do sistema ou conte sua ideia.</p>'}
+ </div>
+ <textarea id="ideia_texto" rows="3" placeholder="Pergunte ou conte sua ideia… pode digitar ou falar"></textarea>
+ <div style="display:flex;gap:10px;margin-top:8px">
+  <button class="navy" style="flex:1;padding:13px" onclick="falarParaCampo('ideia_texto',this)">🎤 Falar</button>
+  <button class="ok" style="flex:1;padding:13px;font-size:16px" onclick="enviarMinhaIdeia()">Enviar</button></div></div>`;
+ const c=$('chatIdeia');if(c)c.scrollTop=c.scrollHeight}
+async function enviarMinhaIdeia(){const texto=$('ideia_texto').value.trim();if(texto.length<3)return toast('Escreva ou fale primeiro.');
+ try{await api('/api/minha-ideia',{method:'POST',body:JSON.stringify({texto})});vMinhaIdeia()}catch(e){toast(e.message)}}
+async function vIdeias(){let d={items:[]};try{d=await api('/api-admin/ideias')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">💡 Ideias dos clientes (${num(d.pendentes)} pendente(s))</h3>
+ ${(d.items||[]).map(i=>`<p><b>#${i.id}</b> cliente ${i.user_id} — ${esc(i.texto)}
+  <span class="badge">${esc(i.status)}</span>
+  <button class="ok sm" onclick="decidirIdeia(${i.id},'aprovada')">Aprovar</button>
+  <button class="sec sm" onclick="decidirIdeia(${i.id},'recusada')">Recusar</button></p>`).join('')||'<p class="empty">Nenhuma ideia ainda.</p>'}</div>`}
+async function decidirIdeia(id,status){try{await api('/api-admin/ideias/'+id,{method:'PATCH',body:JSON.stringify({status})});
+ toast('Ideia '+status+'.');vIdeias()}catch(e){toast(e.message)}}
+async function vConfig(){$('view').innerHTML=`
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🔐 Digital / rosto neste aparelho</h3>
+ <p>Cadastre este celular ou computador uma vez, já estando dentro com a senha. Depois, na tela de login, toque em <b>Entrar com digital / rosto</b> e confirme com a digital ou o rosto do aparelho, sem senha. A digital e o rosto ficam só no aparelho — o sistema guarda só a chave pública, sem foto. A senha continua valendo sempre, e dá para revogar o aparelho aqui.</p>
+ <div id="passkeyCardBody"><p class="empty">Carregando aparelhos cadastrados…</p></div></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🎨 Tema da minha conta e da vitrine</h3>
+ <label>Cor do tema (só a sua conta)</label>
+ <select id="temaSel">
+  <option value="">Padrão Central de Ofertas (azul/laranja)</option>
+  <option value="verde">Verde</option><option value="roxo">Roxo</option><option value="vermelho">Vermelho</option>
+ </select>
+ <button onclick="salvarTema()">Salvar tema</button></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🛍️ Minha vitrine</h3>
+ <input readonly value="${esc(linkVitrine())}" onclick="this.select()"></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">Sobre</h3>
+ <p>CENTRAL DE OFERTAS · Versão ${esc(me.versao)} · IDEIA TECNOLOGIA<br>
+ <small>Todas as ofertas. Um só lugar. Integrações só com credenciais oficiais, sem simular vendas ou comissões.</small></p></div>`;
+ $('temaSel').value=me.tema||'';loadPasskeys()}
+async function salvarTema(){try{const d=await api('/api/tema',{method:'PUT',body:JSON.stringify({theme:$('temaSel').value})});
+ me.tema=d.theme;aplicarTema();toast('Tema salvo ✅')}catch(e){toast(e.message)}}
+const soDigitos=v=>String(v||'').replace(/\D/g,'');
+function mascaraCnpj(v){let d=soDigitos(v).slice(0,14);
+ return d.replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3')
+ .replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2')}
+function mascaraTel(v){let d=soDigitos(v);if(d.length>11&&d.startsWith('55'))d=d.slice(2);d=d.slice(0,11);
+ if(d.length<=2)return d?'('+d:'';
+ if(d.length<=6)return '('+d.slice(0,2)+') '+d.slice(2);
+ if(d.length<=10)return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6);
+ return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7)}
+function falarParaCampo(id,btn){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){toast('Microfone de fala não disponível neste navegador. Pode digitar no campo.');$(id)?.focus();return}
+ const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;const antes=$(id).value.trim();
+ if(btn){btn.disabled=true;btn.textContent='🎤 Ouvindo… fale agora'}
+ rec.onresult=e=>{const fala=Array.from(e.results).map(r=>r[0].transcript).join(' ').trim();
+  $(id).value=(antes?antes+' ':'')+fala;$(id).focus()};
+ rec.onerror=()=>toast('Não consegui ouvir. Confira a permissão do microfone ou digite.');
+ rec.onend=()=>{if(btn){btn.disabled=false;btn.textContent='🎤 Falar minha ideia'}};
+ try{rec.start()}catch(e){toast('Não consegui abrir o microfone. Pode digitar.');if(btn)btn.disabled=false}}
+/* Entrar com digital/rosto (WebAuthn, padrão linha PRO): a biometria
+   fica só neste aparelho; o sistema guarda só a chave pública. */
+function passkeySupported(){return !!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials&&navigator.credentials.create&&navigator.credentials.get)}
+function passkeyBuffer(value){const text=String(value||'').replace(/-/g,'+').replace(/_/g,'/');const raw=atob(text+'='.repeat((4-text.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer}
+function passkeyText(buffer){const bytes=new Uint8Array(buffer||[]);let raw='';bytes.forEach(b=>raw+=String.fromCharCode(b));return btoa(raw).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function passkeyCredentialJson(credential){
+ const r=credential.response||{};
+ const out={id:credential.id,rawId:passkeyText(credential.rawId),type:credential.type,
+  response:{clientDataJSON:passkeyText(r.clientDataJSON)},
+  clientExtensionResults:credential.getClientExtensionResults?credential.getClientExtensionResults():{}};
+ if(r.attestationObject)out.response.attestationObject=passkeyText(r.attestationObject);
+ if(r.authenticatorData)out.response.authenticatorData=passkeyText(r.authenticatorData);
+ if(r.signature)out.response.signature=passkeyText(r.signature);
+ if(r.userHandle)out.response.userHandle=passkeyText(r.userHandle);
+ if(r.getTransports)out.response.transports=r.getTransports();
+ return out;
+}
+async function passkeyPlatformReady(){
+ /* Só digital/rosto embutido neste aparelho. Se não houver bloqueio/
+    biometria local, orienta antes de abrir a tela do Google. */
+ try{
+  if(window.PublicKeyCredential&&PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable){
+   const available=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+   if(!available)throw new Error('Este aparelho ainda não tem digital/rosto pronto para o sistema. Nas Configurações do celular/computador, ative o bloqueio de tela e cadastre sua digital ou seu rosto NESTE aparelho; depois volte aqui. A senha continua valendo.');
+  }
+ }catch(err){
+  if(err&&/Este aparelho ainda não tem/.test(err.message||''))throw err;
+ }
+}
+function passkeyError(err){
+ const name=(err&&err.name)||'',message=String((err&&err.message)||'');
+ if(name==='NotAllowedError'||name==='AbortError')return 'A confirmação neste aparelho foi cancelada ou a digital/rosto não foi reconhecida. Se o Google pedir o padrão de bolinha de outro dispositivo, cancele e não tente esse padrão. Confira o bloqueio de tela e a digital/rosto deste aparelho, tente de novo ou entre com a senha.';
+ if(name==='InvalidStateError')return 'Este aparelho já está cadastrado para este login. Saia e toque em Entrar com digital / rosto, ou revogue o cadastro antigo em Configurações.';
+ if(name==='NotSupportedError'||name==='ConstraintError')return 'Este navegador/aparelho não aceita digital/rosto embutido para este sistema. Ative o bloqueio de tela e cadastre a digital ou o rosto nas Configurações deste aparelho, ou entre com a senha.';
+ if(name==='SecurityError')return 'O navegador bloqueou a digital/rosto neste endereço. Abra o endereço seguro (https) do sistema neste aparelho ou entre com a senha.';
+ if(name==='UnknownError'||/credential manager/i.test(message))return 'O aparelho não conseguiu concluir o cadastro da digital/rosto. Confira nas Configurações do celular/computador se o bloqueio de tela e a digital ou o rosto estão ativos NESTE aparelho. Se o Google pedir o padrão de bolinha de outro dispositivo, cancele e não tente esse padrão. Depois tente de novo ou entre com a senha.';
+ if(/[áéíóúâêôãõç]/i.test(message)||/^(Entre|Não|Nenhum|Este|Confira|Sua|Sem conexão|Digite|Faça login|Muitas)/.test(message))return message;
+ return 'Não consegui usar a digital/rosto deste aparelho agora. Confira o bloqueio de tela e a digital/rosto nas Configurações do aparelho, tente de novo ou entre com a senha.';
+}
+async function loginWithPasskey(){
+ const msg=$('loginMsg');msg.textContent='';
+ if(!passkeySupported()){msg.textContent='Este navegador não suporta entrar com digital/rosto aqui. Abra no Chrome/Safari atualizado, no endereço seguro do sistema, ou entre com a senha.';return}
+ const username=$('luser').value.trim();
+ if(!username){msg.textContent='Digite seu usuário primeiro e depois toque em Entrar com digital / rosto.';$('luser').focus();return}
+ const b=$('btnBio');b.disabled=true;b.textContent='Confirmando no aparelho…';
+ try{
+  await passkeyPlatformReady();
+  const options=await api('/api/auth/passkeys/login/options',{method:'POST',body:JSON.stringify({username})});
+  const publicKey={...options.publicKey,hints:['client-device'],challenge:passkeyBuffer(options.publicKey.challenge),
+   allowCredentials:(options.publicKey.allowCredentials||[]).map(c=>({...c,id:passkeyBuffer(c.id),transports:['internal']}))};
+  const credential=await navigator.credentials.get({publicKey});
+  if(!credential)throw new Error('Não consegui confirmar a digital/rosto. Entre com a senha.');
+  const d=await api('/api/auth/passkeys/login/verify',{method:'POST',body:JSON.stringify({challenge_id:options.challenge_id,credential:passkeyCredentialJson(credential)})});
+  token=d.token;sessionStorage.setItem('central_token',token);$('lpass').value='';
+  toast('Entrada confirmada no aparelho ✅');await boot();
+ }catch(err){msg.textContent=passkeyError(err)}
+ finally{b.disabled=false;b.textContent='🔐 Entrar com digital / rosto'}
+}
+async function loadPasskeys(){
+ const body=$('passkeyCardBody');if(!body)return;
+ if(!passkeySupported()){body.innerHTML='<p style="color:#b45309;font-weight:700">Este navegador não suporta cadastrar digital/rosto aqui. Abra o sistema no Chrome/Safari atualizado, no endereço seguro (https), neste aparelho. A senha continua valendo.</p>';return}
+ try{
+  const data=await api('/api/auth/passkeys');
+  const rows=(data.credentials||[]).map(c=>`<p>🔐 <b>${esc(c.device_name||'Este aparelho')}</b> ${c.this_address?'<span class="badge green">neste endereço</span>':'<span class="badge">outro endereço</span>'}<br><small>Cadastrado em ${esc((c.created_at||'').slice(0,10).split('-').reverse().join('/'))}${c.last_used_at?' · último uso '+esc(c.last_used_at.slice(0,10).split('-').reverse().join('/')):''}</small> <button type="button" class="danger sm" onclick="revokePasskey(${c.id})">Revogar aparelho</button></p>`).join('');
+  body.innerHTML=`<label>Nome deste aparelho</label><input id="passkeyDeviceName" placeholder="Ex.: meu celular, computador da loja" value="Este aparelho">
+   <button type="button" class="ok" style="width:100%;padding:14px;font-size:16px" onclick="registerPasskey()">🔐 Cadastrar digital / rosto deste aparelho</button>
+   <p><small>${esc(data.message||'')} Use a digital ou o rosto <b>deste aparelho</b>: se o Google pedir o padrão de bolinha de outro dispositivo, cancele e não tente esse padrão.</small></p>
+   <h4 style="color:#0f2a52">Aparelhos cadastrados</h4>
+   ${rows||'<p class="empty">Nenhum aparelho cadastrado ainda. Toque no botão verde acima e confirme com a digital ou o rosto.</p>'}`;
+ }catch(err){body.innerHTML='<p style="color:#b91c1c;font-weight:700">'+esc(err.message)+'</p>'}
+}
+async function registerPasskey(){
+ if(!passkeySupported())return toast('Este navegador não suporta cadastrar digital/rosto aqui. Entre com a senha.');
+ try{
+  await passkeyPlatformReady();
+  const options=await api('/api/auth/passkeys/register/options',{method:'POST',body:'{}'});
+  const pk=options.publicKey;
+  const publicKey={...pk,hints:['client-device'],challenge:passkeyBuffer(pk.challenge),
+   authenticatorSelection:{...(pk.authenticatorSelection||{}),authenticatorAttachment:'platform',residentKey:'discouraged',requireResidentKey:false,userVerification:'required'},
+   user:{...pk.user,id:passkeyBuffer(pk.user.id)},
+   excludeCredentials:(pk.excludeCredentials||[]).map(c=>({...c,id:passkeyBuffer(c.id),transports:['internal']}))};
+  const credential=await navigator.credentials.create({publicKey});
+  if(!credential)throw new Error('Não consegui cadastrar este aparelho. A senha continua valendo.');
+  const deviceName=(($('passkeyDeviceName')||{}).value||'Este aparelho').trim()||'Este aparelho';
+  const data=await api('/api/auth/passkeys/register/verify',{method:'POST',body:JSON.stringify({challenge_id:options.challenge_id,device_name:deviceName,credential:passkeyCredentialJson(credential)})});
+  toast(data.message);loadPasskeys();
+ }catch(err){toast(passkeyError(err))}
+}
+async function revokePasskey(id){
+ if(!confirm('Revogar este aparelho? Ele não entra mais com digital/rosto. A senha continua valendo.'))return;
+ try{const data=await api('/api/auth/passkeys/'+id,{method:'DELETE'});toast(data.message);loadPasskeys()}
+ catch(err){toast(err.message)}
+}
+if(!passkeySupported()){const hint=$('bioHint');if(hint)hint.textContent='Este navegador não suporta entrar com digital/rosto aqui. Abra no Chrome/Safari atualizado, no endereço seguro do sistema, ou entre com a senha.'}
+if(!passkeySupported()){const hint=$('bioHint');if(hint)hint.textContent='Este navegador não suporta entrar com digital/rosto aqui. Abra no Chrome/Safari atualizado, no endereço seguro do sistema, ou entre com a senha.'}
+(async()=>{const params=new URLSearchParams(location.search);
+ try{
+  if(params.has('loja')){$('loading').style.display='none';$('publico').style.display='block';loadPublico();return}
+  if(token){await boot();return}
+  $('loading').style.display='none';$('login').style.display='flex';
+  if(params.has('teste'))mostrarCadastro();
+ }catch(e){$('loading').style.display='none';$('login').style.display='flex'}})();
 </script></body></html>
