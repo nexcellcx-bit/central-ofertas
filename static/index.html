@@ -53,6 +53,19 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
 html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
 @media(max-width:560px){.platgrid{gap:4px;padding:8px 6px}.plat{font-size:9.5px;min-height:76px;padding:6px 1px 5px}.plat .plogo{width:38px;height:38px;border-radius:9px}.platbar .plathead{font-size:13px}}
 @media(max-width:820px){#side{transform:translateX(-100%);transition:.25s}#side.open{transform:none;box-shadow:0 0 40px #0008}main{margin-left:0;padding:0 12px 90px}topbar{margin:0 -12px;padding:10px 12px}#burger{display:block}#login{flex-direction:column}#login .brand{padding:20px}#login .brand .logo{font-size:44px}#login .brand h1{font-size:23px}.f2{grid-template-columns:1fr}}
+.envio-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.envio-resumo div{border:2px solid #e2e8f0;border-radius:12px;padding:10px;text-align:center;font-weight:700}.envio-resumo b{font-size:24px;display:block}
+.bolinha-gerando{display:inline-block;width:22px;height:22px;border:4px solid #fed7aa;border-top-color:#ff7a00;border-radius:50%;animation:gira .7s linear infinite;vertical-align:-5px;margin-right:8px}
+@keyframes gira{to{transform:rotate(360deg)}}
+.resultado-envio{border-radius:12px;padding:14px;margin-top:12px;font-size:16px}.resultado-envio.ok{background:#dcfce7}.resultado-envio.fila{background:#fef3c7}
+.log-envio{font-size:13px}.log-envio li{margin:5px 0}
+#chatJanela{display:none;position:fixed;right:14px;bottom:104px;z-index:61;width:min(390px,calc(100vw - 24px));max-height:min(640px,calc(100vh - 124px));background:#fff;color:#10233f;border-radius:18px;box-shadow:0 18px 50px #0007;overflow:hidden;flex-direction:column}
+#chatJanela .cj-top{background:linear-gradient(90deg,#071a33,#0b4f8a);color:#fff;padding:13px 15px;display:flex;align-items:center;gap:10px}
+#chatJanela .cj-top b{flex:1;font-size:17px}#chatJanela .cj-top small{display:block;color:#bfdbfe;font-weight:600}
+#chatWinMsgs{overflow:auto;padding:12px;min-height:180px;background:#f6f8fc}
+#chatJanela .cj-rodape{padding:10px;border-top:1px solid #dbe4f0;background:#fff}
+#chatJanela .cj-botoes{display:flex;gap:7px}#chatJanela .cj-botoes button{padding:11px 10px}
+html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{background:#16233a;color:#e5edf8}html[data-dark="1"] #chatWinMsgs{background:#0f1b2e}
 </style></head><body><div id="loading">Carregando o sistema…<br><small style="color:#bfdbfe">servidor gratuito acordando, pode levar até 1 minuto</small></div>
 
 <section id="login">
@@ -86,7 +99,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.3</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.4</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -105,7 +118,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.3</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.4</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -115,6 +128,23 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <div id="trialBanner"></div><div id="view"></div>
  </main>
  <button id="btnMinhaIdeia" onclick="abrirChatBolinha()" aria-label="Abrir chat com o Rafael" title="Chat com Rafael — vendedor, toque aqui"><span class="bolinha-online" aria-hidden="true"></span><span class="bolinha-icone">💬</span><span class="bolinha-nome">Rafael</span></button>
+<section id="chatJanela" aria-label="Janela de conversa com o Rafael">
+ <div class="cj-top"><span style="font-size:26px">💬</span><b>Rafael<small>● online — responde aqui</small></b>
+ <button type="button" class="sec sm" onclick="fecharChatJanela()" aria-label="Fechar conversa">✖</button></div>
+ <div id="chatWinMsgs"><p class="empty">Carregando conversa…</p></div>
+ <div class="cj-rodape">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px">
+   <button type="button" class="sec sm" onclick="atalhoChatWin('Como divulgar meu produto?')">📣 Divulgar</button>
+   <button type="button" class="sec sm" onclick="atalhoChatWin('Como cadastrar as plataformas automáticas?')">🛒 Plataformas</button>
+   <button type="button" class="sec sm" onclick="atalhoChatWin('Deu erro no sistema')">🔧 Deu erro</button></div>
+  <textarea id="chatWin_texto" rows="2" placeholder="Escreva aqui… ou fale no microfone 🎤"></textarea>
+  <div id="chatWinPreview"></div>
+  <input type="file" id="chatWin_anexo" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" style="display:none" onchange="escolherAnexoChatWin(this)">
+  <div class="cj-botoes">
+   <button type="button" class="sec" onclick="$('chatWin_anexo').click()" title="Anexar foto ou arquivo (imagem JPG/PNG/WebP até 3 MB)">📎 Foto/arquivo</button>
+   <button type="button" class="navy" onclick="falarParaCampo('chatWin_texto',this)" title="Falar no microfone">🎤 Falar</button>
+   <button type="button" class="ok" style="flex:1" onclick="enviarChatWin()">Enviar</button></div>
+ </div></section>
 </div>
 <div id="toast"></div>
 <script>
@@ -374,7 +404,33 @@ async function vMinhaIdeia(){let items=[];try{items=(await api('/api/minha-ideia
   <button class="navy" style="flex:1;padding:13px" onclick="falarParaCampo('ideia_texto',this)">🎤 Falar</button>
   <button class="ok" style="flex:1;padding:13px;font-size:16px" onclick="enviarMinhaIdeia()">Enviar</button></div></div>`;
  const c=$('chatIdeia');if(c)c.scrollTop=c.scrollHeight;carregarAnexosChat()}
-function abrirChatBolinha(){go(me&&me.is_admin?'ideias':'solicitacao')}
+let anexoChatWin=null;
+function bolhaChatHtml(c){return `<div style="display:flex;justify-content:${c.sender==='cliente'?'flex-end':'flex-start'};margin:8px 0">
+ <div style="max-width:86%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;line-height:1.45;${c.sender==='cliente'?'background:#f59e0b;color:#111827':'background:#eef4ff;color:#0f2a52'}">
+ <small style="font-weight:900;opacity:.75">${c.sender==='cliente'?'Você':c.sender==='admin'?'Administrador Renilson':'Rafael'}</small><br>${esc(c.texto)}${imgAnexoChat(c)}</div></div>`}
+async function carregarChatWin(){try{const d=await api('/api/minha-ideia');
+ $('chatWinMsgs').innerHTML=(d.items||[]).map(bolhaChatHtml).join('')||'<p class="empty">Olá! Escreva, fale no microfone ou anexe foto/arquivo pelo clipe 📎. Eu respondo aqui.</p>';
+ }catch(e){$('chatWinMsgs').innerHTML='<p class="empty">'+esc(e.message)+'</p>'}
+ const c=$('chatWinMsgs');c.scrollTop=c.scrollHeight;carregarAnexosChat()}
+function abrirChatBolinha(){const j=$('chatJanela');const abrir=j.style.display!=='flex';
+ j.style.display=abrir?'flex':'none';if(abrir){carregarChatWin();setTimeout(()=>$('chatWin_texto')?.focus(),60)}}
+function fecharChatJanela(){$('chatJanela').style.display='none'}
+function atalhoChatWin(t){$('chatWin_texto').value=t;$('chatWin_texto').focus()}
+function escolherAnexoChatWin(input){const f=input.files&&input.files[0];if(!f)return;
+ const tipos=['image/jpeg','image/png','image/webp'];
+ if(!tipos.includes(f.type)&&!/\.(jpe?g|png|webp)$/i.test(f.name)){toast('Só foto/arquivo de imagem JPG, PNG ou WebP.');input.value='';return}
+ if(f.size>3*1024*1024){toast('Foto/arquivo maior que 3 MB. Mande uma imagem menor.');input.value='';return}
+ const rd=new FileReader();rd.onload=()=>{anexoChatWin={nome:f.name,base64:rd.result};
+  $('chatWinPreview').innerHTML=`<div style="display:flex;gap:9px;align-items:center;margin:6px 0"><img src="${rd.result}" alt="Prévia do anexo" style="width:58px;height:58px;object-fit:cover;border-radius:10px"><span>📎 ${esc(f.name)}</span><button type="button" class="sec sm" onclick="anexoChatWin=null;$('chatWinPreview').innerHTML='';$('chatWin_anexo').value=''">✖</button></div>`};
+ rd.readAsDataURL(f)}
+async function enviarChatWin(){const texto=$('chatWin_texto').value.trim();
+ if(texto.length<3&&!anexoChatWin)return toast('Escreva, fale ou anexe foto/arquivo primeiro.');
+ try{const corpo={texto};if(anexoChatWin){corpo.anexo_nome=anexoChatWin.nome;corpo.anexo_base64=anexoChatWin.base64}
+  $('chatWinMsgs').insertAdjacentHTML('beforeend','<p><span class="bolinha-gerando"></span><b>Rafael está respondendo…</b></p>');
+  const d=await api('/api/minha-ideia',{method:'POST',body:JSON.stringify(corpo)});
+  anexoChatWin=null;$('chatWin_texto').value='';$('chatWinPreview').innerHTML='';$('chatWin_anexo').value='';
+  if(d.tema!==undefined&&me&&!me.is_admin){me.tema=d.tema;aplicarTema(d.tema)}
+  await carregarChatWin()}catch(e){toast(e.message);carregarChatWin()}}
 function atalhoChat(t){const i=$('ideia_texto');if(i){i.value=t;i.focus()}}
 async function enviarMinhaIdeia(){const texto=$('ideia_texto').value.trim();
  if(texto.length<3&&!anexoIdeia)return toast('Escreva, fale ou anexe uma foto/print primeiro.');
@@ -661,15 +717,21 @@ function canaisCheck(prefix){return `<div style="display:grid;grid-template-colu
  <small>Marque uma ou várias plataformas: o anúncio vai para todas as marcadas.</small>`}
 function marcarCanais(prefix,v){document.querySelectorAll('.'+prefix+'_channel').forEach(x=>x.checked=v)}
 function canaisMarcados(prefix){return [...document.querySelectorAll('.'+prefix+'_channel:checked')].map(x=>x.value)}
-async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
+
+function resumoEnvioHtml(r){r=r||{};return `<div class="envio-resumo">
+ <div>✅ Enviados<b>${r.enviados||0}</b></div><div>🟡 Na fila<b>${r.na_fila||0}</b></div>
+ <div>🟠 Falta compartilhar<b>${r.falta_compartilhar||0}</b></div><div>⚪ Cancelados/pausados<b>${r.cancelados_pausados||0}</b></div></div>
+ <p><small><b>Como saber se foi?</b> Só conta como <b>✅ Enviado</b> quando a rede confirma ou você toca em <b>Já compartilhei</b>. Na fila ou falta compartilhar = <b>ainda não foi</b>.</small></p>`}
+function logEnvioHtml(log){return (log&&log.length)?`<details><summary>🧾 Ver log (${log.length})</summary><ul class="log-envio">${log.map(x=>`<li>${x.created_at?new Date(x.created_at).toLocaleString('pt-BR'):''} — <b>${esc(x.action)}</b> · ${esc(x.title||'')} · ${esc(x.channel||'')} ${x.detail?'— '+esc(x.detail):''}</li>`).join('')}</ul></details>`:''}
+async function vDivulgar(){let ofs=[],resumo={},log=[];try{ofs=(await api('/api/produtos')).items}catch(e){}try{const pp=await api('/api/publicacoes');resumo=pp.resumo||{};log=pp.log||[]}catch(e){}
  $('view').innerHTML=`<div class="card" style="border:2px solid #f97316"><h2 style="margin-top:0">🚀 Divulgar TODOS de uma vez</h2>
- <p>Gera o anúncio de <b>todos os ${ofs.length} produto(s)</b> da vitrine e agenda em fila, um atrás do outro. Produto que já está na fila não duplica.</p>
+ <p>Um toque gera os anúncios dos <b>${ofs.length} produto(s)</b> e coloca na fila, sem repetir quem já está nela.</p>${resumoEnvioHtml(resumo)}
  <label>📲 Para quais plataformas mandar? (marque as que quiser)</label>${canaisCheck('todos')}
  <label>Um anúncio a cada</label><select id="todos_intervalo"><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60" selected>1 hora</option><option value="120">2 horas</option><option value="180">3 horas</option></select>
  <label>Começar em (vazio = agora)</label><input id="todos_when" type="datetime-local">
  <button onclick="divulgarTodos()" style="font-size:18px;padding:16px 22px;width:100%">🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR</button>
  <div id="todos_result"></div></div>
- <div class="card"><h2 style="margin-top:0">📣 Criar divulgação de um produto</h2>
+ <div class="card"><details><summary style="font-size:18px;font-weight:800;cursor:pointer">📣 Só um produto (opcional)</summary>
  <label>Produto</label><select id="pub_offer">${ofs.map(o=>`<option value="${o.id}" ${o.id===produtoSelecionado?'selected':''}>${esc(o.title)} — ${brl(o.price)}</option>`).join('')}</select>
  <label>📲 Para quais plataformas mandar? (marque as que quiser)</label>${canaisCheck('pub')}
  <label>Descrição / texto do anúncio</label>
@@ -680,36 +742,38 @@ async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items
  <div class="bar"><button onclick="criarPublicacao('aguardando aprovação')">Salvar para aprovar</button>
  <button class="navy" onclick="criarPublicacao('agendada')">🗓️ Agendar publicação</button>
  <button class="sec" onclick="go('ia')">🤖 Criar anúncio automaticamente</button></div>
- <div id="pub_result"></div></div>`}
-async function divulgarTodos(){const btn=event?.target;if(btn){btn.disabled=true;btn.textContent='⏳ Gerando anúncios de todos...'}
+ <div id="pub_result"></div></details></div><div class="card"><h2 style="margin-top:0">🧾 Log de envio</h2>${logEnvioHtml(log)||'<p>Nenhum envio registrado ainda.</p>'}</div>`}
+async function divulgarTodos(){const btn=event?.target;if(btn){btn.disabled=true;btn.textContent='⏳ Gerando...'}if($('todos_result'))$('todos_result').innerHTML='<p><span class="bolinha-gerando"></span><b>Gerando anúncios e colocando na fila...</b></p>'
  try{if(!canaisMarcados('todos').length){toast('Marque pelo menos uma plataforma');return}const when=$('todos_when').value;
  const d=await api('/api/publicacoes/divulgar-todos',{method:'POST',body:JSON.stringify({
  channels:canaisMarcados('todos'),channel:canaisMarcados('todos')[0]||'Instagram',interval_minutes:Number($('todos_intervalo').value),
  scheduled_at:when?new Date(when).toISOString():''})});
- $('todos_result').innerHTML=`<p>✅ <b>${d.criadas} anúncio(s) gerado(s)</b> de ${d.total_produtos} produto(s) para ${(d.canais||[d.canal]).map(esc).join(', ')}, um a cada ${d.intervalo_minutos} min.${d.ja_na_fila?` ${d.ja_na_fila} já estava(m) na fila e não duplicou.`:''}</p>
- <p><small>${esc(d.aviso||'')}</small></p>
- ${(d.items||[]).map(r=>`<details><summary>🗓️ <b>${esc(r.title)}</b> · ${esc(r.channel)} — ${r.scheduled_at?new Date(r.scheduled_at).toLocaleString('pt-BR'):''} · ${esc(r.status)}</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>`).join('')}
- <button class="navy" onclick="go('agendamentos')">🗓️ Ver fila em Agendamentos</button>`;
- toast(d.criadas+' anúncio(s) na fila');
+ $('todos_result').innerHTML=`<div class="resultado-envio ${d.criadas?'fila':'ok'}"><b>${d.criadas?'🟡':'✅'} ${esc(d.resultado_envio||'')}</b>
+ <p>${d.ja_na_fila?d.ja_na_fila+' já estava(m) na fila e não repetiu.':''}</p>${resumoEnvioHtml(d.resumo_fila)}</div>
+ ${(d.items||[]).map(r=>`<details><summary>${esc(r.rotulo||r.status)} — <b>${esc(r.title)}</b> · ${esc(r.channel)} ${r.scheduled_at?'· '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</summary><p>${esc(r.resultado||'')} ${esc(r.proximo_passo||'')}</p><p style="white-space:pre-wrap">${esc(r.content)}</p></details>`).join('')}
+ ${logEnvioHtml(d.log)}
+ <button class="navy" onclick="go('agendamentos')">🗓️ Ver fila e log</button>`;
+ toast(d.resultado_envio||'Pronto');
  }catch(e){toast(e.message)}finally{if(btn){btn.disabled=false;btn.textContent='🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR'}}}
-async function criarPublicacao(status){try{if(!canaisMarcados('pub').length){toast('Marque pelo menos uma plataforma');return}const when=$('pub_when').value;
+async function criarPublicacao(status){if($('pub_result'))$('pub_result').innerHTML='<p><span class="bolinha-gerando"></span><b>Gerando anúncio...</b></p>';try{if(!canaisMarcados('pub').length){toast('Marque pelo menos uma plataforma');return}const when=$('pub_when').value;
  const d=await api('/api/publicacoes',{method:'POST',body:JSON.stringify({offer_id:Number($('pub_offer').value),
  channels:canaisMarcados('pub'),channel:canaisMarcados('pub')[0]||'Instagram',content:$('pub_text').value,scheduled_at:when?new Date(when).toISOString():'',
  campaign:$('pub_campaign').value,status})});
- $('pub_result').innerHTML=`<p>✅ Publicação <b>${esc(d.status)}</b>. ${esc(d.aviso||'')}</p>
+ $('pub_result').innerHTML=`<div class="resultado-envio fila"><b>${esc(d.rotulo||d.status)}</b><p>${esc(d.resultado||'')} ${esc(d.proximo_passo||'')}</p></div>
  ${d.share_url?`<a href="${esc(d.share_url)}" target="_blank" rel="noopener"><button class="ok">Abrir compartilhamento manual</button></a>`:''}`;
  }catch(e){toast(e.message)}}
-async function vAgendamentos(){let items=[];try{items=(await api('/api/publicacoes')).items}catch(e){toast(e.message)}
- $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🗓️ Agendamentos e histórico</h2>
- <button onclick="go('divulgar')">➕ Nova divulgação</button></div>
- ${items.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.title)} <span class="badge">${esc(r.status)}</span></h3>
- <p><b>${esc(r.channel)}</b>${r.scheduled_at?' · '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</p>
- <p style="white-space:pre-wrap">${esc(r.content)}</p>${r.error?`<p style="color:#b91c1c">${esc(r.error)}</p>`:''}
- <div class="bar"><button class="ok sm" onclick="acaoPublicacao(${r.id},'aprovar')">Aprovar</button>
- <button class="sec sm" onclick="acaoPublicacao(${r.id},'manual')">Manual assistida</button>
- <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente')">Marcar publicada manualmente</button>
- <button class="sec sm" onclick="acaoPublicacao(${r.id},'pausar')">Pausar</button>
- <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar')">Cancelar</button></div></div>`).join('')||'<div class="card">Nenhuma publicação ainda.</div>'}`}
+async function vAgendamentos(){let items=[],resumo={},log=[];try{const d=await api('/api/publicacoes');items=d.items;resumo=d.resumo||{};log=d.log||[]}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🗓️ Fila de divulgação</h2>${resumoEnvioHtml(resumo)}
+ <button onclick="go('divulgar')">🚀 Divulgar produtos</button></div>
+ ${items.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.rotulo||r.status)}</h3>
+ <p><b>${esc(r.title)}</b> · ${esc(r.channel)}${r.scheduled_at?' · '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</p>
+ <p>${esc(r.resultado||'')} <b>${esc(r.proximo_passo||'')}</b></p>
+ <details><summary>Ver texto do anúncio</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>
+ ${logEnvioHtml(r.log)}
+ <div class="bar" style="margin-top:10px">${!r.foi&&r.status!=='cancelada'?`${r.share_url?`<a href="${esc(r.share_url)}" target="_blank" rel="noopener"><button class="ok sm">📲 Compartilhar agora</button></a>`:''}
+ <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente')">✅ Já compartilhei</button>
+ <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar')">Cancelar</button>`:''}</div></div>`).join('')||'<div class="card">Nenhum anúncio ainda.</div>'}
+ <div class="card"><h2 style="margin-top:0">🧾 Log de envio</h2>${logEnvioHtml(log)||'<p>Nenhum registro ainda.</p>'}</div>`}
 async function acaoPublicacao(id,acao){try{await api('/api/publicacoes/'+id+'/acao',{method:'POST',body:JSON.stringify({acao})});vAgendamentos()}catch(e){toast(e.message)}}
 async function vIA(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🤖 Inteligência artificial de anúncios</h2>

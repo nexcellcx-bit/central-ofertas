@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.3"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.4"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -117,6 +117,8 @@ class SocialAccount(Base):
  __tablename__="social_accounts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);platform=Column(String(60));handle=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(60),default="não conectado");consent=Column(Integer,default=0);token_expires_at=Column(DateTime(timezone=True));last_error=Column(Text,default="");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Publication(Base):
  __tablename__="publications";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);offer_id=Column(Integer,index=True);channel=Column(String(60));title=Column(String(240),default="");content=Column(Text,default="");media_url=Column(Text,default="");status=Column(String(50),default="rascunho");scheduled_at=Column(DateTime(timezone=True));published_at=Column(DateTime(timezone=True));error=Column(Text,default="");dedupe_key=Column(String(200),unique=True);campaign=Column(String(160),default="");attempts=Column(Integer,default=0);next_retry_at=Column(DateTime(timezone=True));created_at=Column(DateTime(timezone=True),default=now)
+class PublicationLog(Base):
+ __tablename__="publication_logs";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);publication_id=Column(Integer,index=True);title=Column(String(240),default="");channel=Column(String(60),default="");action=Column(String(80));detail=Column(Text,default="");created_at=Column(DateTime(timezone=True),default=now)
 class Automation(Base):
  __tablename__="automation";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,unique=True,index=True);enabled=Column(Integer,default=0);paused=Column(Integer,default=0);marketplaces=Column(Text,default="[]");categories=Column(Text,default="[]");channels=Column(Text,default="[]");min_commission=Column(Float,default=0);per_day=Column(Integer,default=3);times=Column(Text,default='["09:00","15:00","19:00"]');interval_minutes=Column(Integer,default=180);budget_limit=Column(Float,default=0);approval=Column(String(30),default="manual");last_run=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Campaign(Base):
@@ -3106,8 +3108,8 @@ def rafael(texto):
 @app.post("/api/minha-ideia", status_code=201)
 def minha_ideia(b: IdeaIn, authorization: str | None = Header(None)):
     p = auth(authorization)
-    if p["role"] == "Administrador":
-        raise HTTPException(403, "O administrador vê as ideias na caixa de ideias.")
+    # Administrador também conversa na janela da bolinha; Rafael responde
+    # igual, sem criar ideia pendente para ele mesmo aprovar.
     if len(b.texto.strip()) < 3 and not b.anexo_base64.strip():
         raise HTTPException(400, "Escreva, fale ou anexe uma foto/print primeiro.")
     anexo = _decodificar_anexo(b.anexo_base64, b.anexo_nome)
@@ -3131,7 +3133,7 @@ def minha_ideia(b: IdeaIn, authorization: str | None = Header(None)):
                     resp += (" Guardei o print e registrei para o "
                              "administrador Renilson ver a imagem.")
         ideia = None
-        if tipo in ("ideia", "fora", "reparo", "feito") or anexo:
+        if (tipo in ("ideia", "fora", "reparo", "feito") or anexo) and p["role"] != "Administrador":
             status = {"ideia": "pendente", "fora": "pendente",
                       "reparo": "reparo", "feito": "feita",
                       "duvida": "pendente"}[tipo]
@@ -3770,11 +3772,40 @@ def _anuncio_texto(o,channel=""):
  """Texto de divulgação (IA local, dados reais): legenda + hashtags."""
  tags="#"+slugify(o.category or "ofertas").replace("-","")+" #ofertas #promocao #"+slugify(o.marketplace).replace("-","")
  return _offer_text(o,channel)+"\n\n"+tags
-def _pub_dict(r):
- return {"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
+def _pub_estado(r):
+ """Resposta simples p/ 'o anúncio foi?': só 'foi' com publicação confirmada
+ ou marcada pelo vendedor; fila/agendamento nunca vira 'enviado'."""
+ st=r.status or ""
+ if st in ("publicada","publicada manualmente","enviada"):
+  return {"foi":True,"rotulo":"✅ Enviado / publicado","resultado":"Foi: anúncio publicado.","proximo_passo":"Nada a fazer."}
+ if st=="agendada":
+  return {"foi":False,"rotulo":"🟡 Na fila — ainda não foi","resultado":"Ainda não foi: está agendado na fila.","proximo_passo":"Aguardar o horário; a rede oficial conectada envia."}
+ if st in ("aguardando aprovação","manual assistida","aguardando conexão"):
+  return {"foi":False,"rotulo":"🟠 Falta compartilhar — ainda não foi","resultado":"Ainda não foi: a plataforma não está conectada oficialmente.","proximo_passo":"Toque em Compartilhar, poste e depois em Já compartilhei."}
+ if st=="cancelada":return {"foi":False,"rotulo":"⚪ Cancelado — não foi","resultado":"Não foi: cancelado.","proximo_passo":"Nada a fazer."}
+ if st=="pausada":return {"foi":False,"rotulo":"⏸️ Pausado — ainda não foi","resultado":"Ainda não foi: pausado.","proximo_passo":"Retome quando quiser."}
+ if st=="erro":return {"foi":False,"rotulo":"🔴 Erro — não foi","resultado":"Não foi: deu erro.","proximo_passo":r.error or "Tente de novo."}
+ return {"foi":False,"rotulo":"⚪ Rascunho — ainda não foi","resultado":"Ainda não foi: rascunho.","proximo_passo":"Agende ou compartilhe."}
+def _pub_log(s,r,action,detail=""):
+ s.add(PublicationLog(tenant_id=r.tenant_id,publication_id=r.id,title=r.title,channel=r.channel,action=action,detail=str(detail)[:500]))
+def _log_dict(x):
+ return {"id":x.id,"publication_id":x.publication_id,"title":x.title,"channel":x.channel,"action":x.action,"detail":x.detail,
+ "created_at":x.created_at.isoformat() if x.created_at else None}
+def _pub_resumo(rows):
+ return {"total":len(rows),
+ "enviados":sum(1 for r in rows if _pub_estado(r)["foi"]),
+ "na_fila":sum(1 for r in rows if r.status=="agendada"),
+ "falta_compartilhar":sum(1 for r in rows if r.status in ("aguardando aprovação","manual assistida","aguardando conexão")),
+ "cancelados_pausados":sum(1 for r in rows if r.status in ("cancelada","pausada"))}
+def _pub_dict(r,logs=None):
+ base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
+ d={"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
- "created_at":r.created_at.isoformat() if r.created_at else None}
+ "created_at":r.created_at.isoformat() if r.created_at else None,
+ "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),**_pub_estado(r)}
+ if logs is not None:d["log"]=[_log_dict(x) for x in logs]
+ return d
 def _campaign_dict(r):
  roi=round((r.conversions-r.spent)/r.spent*100,2) if r.spent else None
  return {"id":r.id,"name":r.name,"channel":r.channel,"kind":r.kind,"budget":r.budget,"spent":r.spent,"clicks":r.clicks,
@@ -3991,8 +4022,12 @@ def redes_put(b:SocialIn,authorization:str|None=Header(None)):
 def publicacoes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:
-  rows=s.query(Publication).filter_by(tenant_id=tenant(p)).order_by(Publication.created_at.desc()).limit(200).all()
-  return {"items":[_pub_dict(r) for r in rows]}
+  tid=tenant(p);rows=s.query(Publication).filter_by(tenant_id=tid).order_by(Publication.created_at.desc()).limit(200).all()
+  logs=s.query(PublicationLog).filter_by(tenant_id=tid).order_by(PublicationLog.id.desc()).limit(100).all()
+  por_pub={}
+  for x in reversed(logs):por_pub.setdefault(x.publication_id,[]).append(x)
+  return {"items":[_pub_dict(r,por_pub.get(r.id,[])) for r in rows],"resumo":_pub_resumo(rows),
+  "log":[_log_dict(x) for x in logs]}
 @app.post("/api/publicacoes",status_code=201)
 def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
@@ -4015,7 +4050,8 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
    if not r:
     r=Publication(tenant_id=tid,offer_id=o.id,channel=canal,title=o.title,content=content,
     media_url=b.media_url or o.image_url,status=status,scheduled_at=when,dedupe_key=dedupe,campaign=b.campaign[:160])
-    s.add(r);s.flush()
+    s.add(r);s.flush();_pub_log(s,r,"criado",_pub_estado(r)["resultado"])
+   else:_pub_log(s,r,"não duplicado","Já existia; não foi criado de novo.")
    criadas.append(r)
   _audit(s,p,"publicação criada",",".join(canais));s.commit()
   base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
@@ -4068,17 +4104,23 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
     r=Publication(tenant_id=tid,offer_id=o.id,channel=canal,title=o.title,content=content,
      media_url=o.image_url,status=status,scheduled_at=slot,dedupe_key=dedupe,
      campaign=(b.campaign or "Divulgação em massa")[:160])
-    s.add(r);s.flush();criadas.append(r);feitas+=1
+    s.add(r);s.flush();_pub_log(s,r,"entrou na fila",_pub_estado(r)["resultado"]);criadas.append(r);feitas+=1
     no_dia[slot.date()]=no_dia.get(slot.date(),0)+1
     slot=slot+timedelta(minutes=intervalo)
    resumo[canal]={"criadas":feitas,"ja_na_fila":ja,"status":status,"rede_conectada":conectado}
    ja_na_fila+=ja
-  _audit(s,p,"divulgar todos",f"{','.join(canais)}/{len(criadas)}/{ja_na_fila}");s.commit()
+  _audit(s,p,"divulgar todos",f"{','.join(canais)}/{len(criadas)}/{ja_na_fila}")
+  todas=s.query(Publication).filter_by(tenant_id=tid).all();resumo_fila=_pub_resumo(todas)
+  logs=s.query(PublicationLog).filter_by(tenant_id=tid).order_by(PublicationLog.id.desc()).limit(30).all()
+  s.commit()
   return {"ok":True,"canal":canais[0],"canais":canais,"total_produtos":len(ofertas),
    "criadas":len(criadas),"ja_na_fila":ja_na_fila,"intervalo_minutos":intervalo,
    "limite_dia_plano":por_dia,"resumo":resumo,
    "status":resumo[canais[0]]["status"],"rede_conectada":resumo[canais[0]]["rede_conectada"],
-   "items":[_pub_dict(r) for r in criadas],
+   "items":[_pub_dict(r) for r in criadas],"resumo_fila":resumo_fila,"log":[_log_dict(x) for x in logs],
+   "resultado_envio":(f"{len(criadas)} anúncio(s) entraram na fila. Ainda NÃO foram enviados: "
+    +("rede sem conexão oficial — falta compartilhar." if resumo_fila["falta_compartilhar"] else "aguardando o horário agendado."))
+   if criadas else f"Nada novo entrou: {ja_na_fila} já estava(m) na fila e não duplicou.",
    "aviso":(f"{len(criadas)} anúncio(s) gerado(s) para {', '.join(canais)}, um a cada {intervalo} min em cada plataforma. "
     "Plataforma sem conexão oficial fica aguardando aprovação para compartilhar manualmente — nada é publicado fingindo conexão.")
    +(" Produtos já na fila não foram duplicados." if ja_na_fila else "")}
@@ -4094,7 +4136,9 @@ def publicacao_acao(pid:int,body:dict,authorization:str|None=Header(None)):
   elif acao=="publicada-manualmente":r.status="publicada manualmente";r.published_at=now()
   elif acao=="cancelar":r.status="cancelada"
   else:raise HTTPException(400,"Ação inválida")
-  _audit(s,p,"publicação "+acao,pid);s.commit();return _pub_dict(r)
+  _pub_log(s,r,acao,_pub_estado(r)["resultado"]);_audit(s,p,"publicação "+acao,pid);s.commit()
+  logs=s.query(PublicationLog).filter_by(publication_id=r.id).order_by(PublicationLog.id).all()
+  return _pub_dict(r,logs)
 @app.post("/api/ia/anuncio")
 def ia_anuncio(b:AiIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)

@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.3'
+ assert c.get('/health').json()['versao']=='2.4.4'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.3'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.4'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -156,8 +156,8 @@ def test_minha_ideia_anexo_e_reparo():
  # formulario/programacao -> pendente de autorizacao
  r=c.post('/api/minha-ideia',headers=h,json={'texto':'Quero mudar o formulário de ofertas com campo novo'})
  assert r.json()['ideia']['status']=='pendente'
- # admin nao usa chat do cliente; invalidos
- assert c.post('/api/minha-ideia',headers=ha,json={'texto':'teste admin'}).status_code==403
+ # admin tambem conversa na janela da bolinha; invalidos
+ assert c.post('/api/minha-ideia',headers=ha,json={'texto':'teste admin'}).status_code==201
  falso=base64.b64encode(b'GIF89a'+b'\x00'*50).decode()
  assert c.post('/api/minha-ideia',headers=h,json={'texto':'segue print','anexo_nome':'x.png','anexo_base64':falso}).status_code==400
  grande=base64.b64encode(png+b'\x00'*(3*1024*1024)).decode()
@@ -489,7 +489,7 @@ def test_botao_ia_descricao_divulgacao():
 def test_bolinha_chat_rafael_e_plataformas():
  html=c.get('/').text
  assert 'bolinha-icone' in html and 'bolinha-online' in html and '>Rafael</span>' in html
- assert 'abrirChatBolinha()' in html and "me.is_admin?'ideias':'solicitacao'" in html
+ assert 'abrirChatBolinha()' in html and 'chatJanela' in html and 'Janela de conversa com o Rafael' in html
  assert "$('btnMinhaIdeia').style.display='flex'" in html  # visivel p/ vendedor e admin
  assert '📎 Anexar foto/print' in html and 'Plataformas automáticas' in html
  r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
@@ -527,3 +527,47 @@ def test_selecionar_varias_plataformas_divulgar():
  assert 'Para quais plataformas mandar?' in html and 'canaisCheck' in html
  assert 'Marcar todas' in html and "canaisMarcados('todos')" in html
  assert "canaisMarcados('pub')" in html and 'todos_channel' not in html
+
+def test_status_envio_log_e_sem_repetir():
+ # captura: 'Como saber se o anuncio foi? Tem coisa repetida' + bolinha/log
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.get('/api/publicacoes',headers=h).json()
+ assert d['resumo']['total']>=4 and 'log' in d
+ assert d['resumo']['enviados']==0  # fila nao e enviado
+ item=[x for x in d['items'] if x['status']=='aguardando aprovação'][0]
+ assert item['foi'] is False and 'ainda não foi' in item['rotulo']
+ assert item['resultado'].startswith('Ainda não foi')
+ # marcar compartilhado vira enviado e gera log
+ a=c.post(f"/api/publicacoes/{item['id']}/acao",headers=h,
+  json={'acao':'publicada-manualmente'}).json()
+ assert a['foi'] is True and 'Enviado' in a['rotulo'] and a['published_at']
+ assert any(x['action']=='publicada-manualmente' for x in a['log'])
+ d2=c.get('/api/publicacoes',headers=h).json()
+ assert d2['resumo']['enviados']>=1
+ assert any(x['action']=='entrou na fila' for x in d2['log'])
+ # repetir divulgar nao duplica e resultado diz isso
+ j=c.post('/api/publicacoes/divulgar-todos',headers=h,
+  json={'channel':'Instagram','interval_minutes':60}).json()
+ assert 'resumo_fila' in j and 'log' in j and j['resultado_envio']
+ html=c.get('/').text
+ assert 'bolinha-gerando' in html and 'Gerando anúncios e colocando na fila' in html
+ assert 'Como saber se foi?' in html and 'Falta compartilhar' in html
+ assert 'Log de envio' in html and 'Já compartilhei' in html
+ assert 'Só um produto (opcional)' in html
+
+
+def test_bolinha_janela_conversa_admin_e_vendedor():
+ html=c.get('/').text
+ for m in ['chatWin_texto','chatWin_anexo','Foto/arquivo',"falarParaCampo('chatWin_texto',this)",
+           'enviarChatWin()','Rafael está respondendo','fecharChatJanela()']:
+  assert m in html,m
+ # administrador tambem conversa e Rafael responde (sem ideia p/ ele aprovar)
+ r=c.post('/api/login',json={'username':'admin','password':'admin123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.post('/api/minha-ideia',headers=h,
+  json={'texto':'Como divulgar todos os produtos de uma vez?'})
+ assert d.status_code==201,d.text
+ assert d.json()['resposta'] and d.json()['ideia'] is None
+ msgs=c.get('/api/minha-ideia',headers=h).json()['items']
+ assert msgs[-1]['sender']=='rafael'
