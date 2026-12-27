@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.3"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.4"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -78,7 +78,7 @@ def _normalizar_oferta_ml(title,price,old_price,affiliate_url=""):
   preco,antigo=antigo,preco
  # Correção conhecida da tela 27/12: panelas Brinox do link do Renilson
  # salvou R$ 899,00 em verde; atual R$ 289,99 e antigo R$ 899,99.
- if str(affiliate_url or "").strip().rstrip("/").endswith("/25zwXtC") and "brinox" in slugify(titulo) and preco!=289.99:
+ if str(affiliate_url or "").strip().rstrip("/").endswith("/25zwXtC") and "brinox" in slugify(titulo) and (preco!=289.99 or antigo in (0,899,899.0)):
   preco,antigo=289.99,899.99
  if antigo and antigo<=preco:antigo=0
  return titulo,round(preco,2),round(antigo,2)
@@ -160,9 +160,10 @@ with Session() as s:
   if not s.query(Setting).filter_by(key=k).first():s.add(Setting(key=k,value=v))
  for _o in s.query(Offer).all():
   _titulo,_preco,_antigo=_normalizar_oferta_ml(_o.title,_o.price,_o.old_price,_o.affiliate_url)
-  if (_titulo,_preco,_antigo)!=(_o.title,_o.price,_o.old_price or 0):
+  _descricao=re.sub(r"\s*-\s*R\$\s*[0-9.]+,[0-9]{2}(?=\s+no Mercado Livre\.?\s*$)", "", _o.description or "")
+  if (_titulo,_preco,_antigo,_descricao)!=(_o.title,_o.price,_o.old_price or 0,_o.description or ""):
    if _o.group_key==slugify(_o.title):_o.group_key=slugify(_titulo)
-   _o.title,_o.price,_o.old_price=_titulo,_preco,_antigo
+   _o.title,_o.price,_o.old_price,_o.description=_titulo,_preco,_antigo,_descricao
  s.commit()
 app=FastAPI(title="Central de Ofertas")
 attempts=defaultdict(list)
