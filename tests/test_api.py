@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.3.2'
+ assert c.get('/health').json()['versao']=='2.3.3'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.2'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.3'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -430,3 +430,10 @@ def test_painel_logos_plataformas_clicaveis():
  assert main.MARKET_INFO['Americanas']['cadastro'].endswith('/especial/afiliados')
  assert 'affiliate/recruit' in main.MARKET_INFO['SHEIN']['cadastro']
  assert 'EM CONSTRUÇÃO' not in html  # tarja retirada só da Central (2.3.1)
+
+def test_logomarca_ideia_shop():
+ r=c.get('/logo-ideia-shop.jpg')
+ assert r.status_code==200 and r.headers['content-type'].startswith('image/jpeg')
+ assert r.content[:2]==b'\xff\xd8' and len(r.content)>20000
+ html=c.get('/').text
+ assert html.count('/logo-ideia-shop.jpg')>=4 and 'Ideia Shop' in html

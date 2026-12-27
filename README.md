@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.3.2 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.3.3 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -131,3 +131,10 @@ de cadastro oficial: Shopee/Amazon/AliExpress/Mercado Livre/Magalu em
 **Marketplaces automáticos** e Americanas (programa pela Awin) e SHEIN
 (programa no app/site oficial) em **Marketplaces**. Nada é simulado:
 conexão só com credencial/aprovação oficial.
+
+
+## Logomarca Ideia Shop 2.3.3
+Logomarca **Ideia Shop** enviada pelo Renilson inserida na tela de login,
+no menu lateral, no topo do painel e na vitrine pública, servida em
+`/logo-ideia-shop.jpg` (também favicon). Página oficial e cartão da pasta
+IDEIA Sistemas exibem a mesma logomarca.
