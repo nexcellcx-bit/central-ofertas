@@ -77,7 +77,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.0.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.1.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -96,7 +96,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <div class="logo">🏷️ IDEIA <span>TECNOLOGIA</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.0.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.1.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -194,7 +194,7 @@ function offerCard(o){return `<article class="offer">${o.image_url?`<img src="${
  ${o.flash?'<span class="tag">⚡ Relâmpago</span>':''}${o.featured?'<span class="tag">⭐ Destaque</span>':''}
  <h3>${esc(o.title)}</h3>${o.description?`<p>${esc(o.description)}</p>`:''}
  <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
- <p>${o.discount?o.discount+'% OFF · ':''}${esc(o.category)}${o.freight?' · frete '+brl(o.freight):''}</p>
+ <p>${o.discount?o.discount+'% OFF · ':''}${esc(o.category)}${o.freight?' · frete '+brl(o.freight)+' · total '+brl(o.total_com_frete):''}</p>
  <a href="/ir/${o.id}" target="_blank" rel="noopener"><button>Comprar oferta</button></a>
  <button class="sec" onclick="alerta(${o.id})">🔔 Alerta de preço</button>
  ${o.group_key?`<button class="navy" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar preços</button>`:''}
@@ -418,9 +418,12 @@ async function vPainel(){let d={},on={};try{d=await api('/api/dashboard');on=awa
  <h2 style="margin:0">Conecte. Divulgue. Venda. Ganhe comissões.</h2>
  <p>Assistente para quem está começando: ${feitos} de 9 etapas detectadas.</p>
  <button onclick="go('comecar')" style="font-size:18px;padding:16px 22px">🚀 COMEÇAR A GANHAR DINHEIRO</button></div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:14px 0">
+ ${[['integracoes','🔌','Conectar plataformas'],['produtos','🔎','Encontrar produtos'],['divulgar','📣','Divulgar ofertas'],['financeiro','💰','Acompanhar ganhos']]
+ .map(x=>`<button class="navy" style="padding:22px 12px;font-size:17px;line-height:1.35" onclick="go('${x[0]}')"><span style="font-size:30px;display:block">${x[1]}</span>${x[2]}</button>`).join('')}</div>
  <div class="kpis">
  ${[['💰 Comissões hoje',brl(d.comissoes_hoje)],['📅 Comissões do mês',brl(d.comissoes_mes)],['⏳ Pendentes',brl(d.comissoes_pendentes)],
- ['✅ Aprovadas',brl(d.comissoes_aprovadas)],['🛒 Vendas confirmadas',num(d.vendas_confirmadas)],['👆 Cliques',num(d.cliques)],
+ ['✅ Aprovadas',brl(d.comissoes_aprovadas)],['🧮 Estimada no catálogo',brl(d.comissoes_estimadas_catalogo)],['📊 ROI geral',d.roi_geral_percent==null?'sem despesas':d.roi_geral_percent+'%'],['🛒 Vendas confirmadas',num(d.vendas_confirmadas)],['👆 Cliques',num(d.cliques)],
  ['🏷️ Anúncios ativos',num(d.anuncios_ativos)],['🗓️ Publicações agendadas',num(d.publicacoes_agendadas)],
  ['📈 Taxa de conversão',d.taxa_conversao==null?'sem dados':d.taxa_conversao+'%']].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
  <div class="card"><h3 style="margin-top:0">Ações rápidas</h3><div class="bar">
@@ -454,7 +457,7 @@ async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoe
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
  <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>
  ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.marketplace)} ${statusBadge(r.semaforo)}</h3>
- <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.api)}. ${esc(r.manual)}</small></p>
+ <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.api)}. ${esc(r.manual)}<br>${esc(r.solucao||'')}</small></p>
  <div class="bar">${r.cadastro?`<a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Cadastrar como afiliado</button></a>`:''}
  <button class="sec" onclick="testarIntegracao('${esc(r.marketplace)}')">Testar conexão</button></div>
  <label>Identificação de afiliado</label><input id="int_id_${i}" value="${esc(r.affiliate_id)}">
@@ -463,16 +466,16 @@ async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoe
  <button onclick="salvarIntegracao(${i},'${esc(r.marketplace)}')">Salvar / conectar conta</button></div>`).join('')}
  <div class="card"><h3 style="margin-top:0">📥 Importar produtos autorizados (CSV)</h3>
  <p><small>Colunas: title,description,category,marketplace,price,coupon,image_url,affiliate_url,external_id. Só arquivo/relatório que você tem autorização para usar.</small></p>
- <textarea id="imp_csv" rows="5" placeholder="title,marketplace,price,affiliate_url"></textarea>
+ <label>Formato dos valores</label><select id="imp_formato"><option value="automatico">Automático (19.90 ou 19,90)</option><option value="brasileiro">Brasileiro (1.234,56)</option><option value="internacional">Internacional (1,234.56)</option></select><textarea id="imp_csv" rows="5" placeholder="title,marketplace,price,affiliate_url"></textarea>
  <button onclick="importarProdutos()">Importar produtos</button></div>`}
 async function testarIntegracao(m){try{const d=await api('/api/integracoes/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});alert(d.mensagem);vIntegracoes()}catch(e){toast(e.message)}}
-async function importarProdutos(){try{const d=await api('/api/produtos/importar',{method:'POST',body:JSON.stringify({csv:$('imp_csv').value})});
+async function importarProdutos(){try{const d=await api('/api/produtos/importar',{method:'POST',body:JSON.stringify({csv:$('imp_csv').value,formato:$('imp_formato').value})});
  toast(`Importados: ${d.criados} novos, ${d.atualizados} atualizados, ${d.ignorados} ignorados.`)}catch(e){toast(e.message)}}
 async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais')).items}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
  <p>Publicação automática só com app/conta oficial aprovada. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
  ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
- <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.regra)}</small></p>
+ <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.regra)}<br>${esc(r.solucao||'')}</small></p>
  <a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Abrir cadastro oficial</button></a>
  <label>Perfil / página / canal</label><input id="soc_handle_${i}" value="${esc(r.handle)}" placeholder="@seuperfil">
  <label>Token oficial (cole só aqui dentro)</label><div class="eye"><input id="soc_cred_${i}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado':'Token oficial aprovado'}">
@@ -616,7 +619,7 @@ async function vFinanceiro(){let d={resumo:{},items:[]};try{d=await api('/api/fi
  <button onclick="downloadAuth('/api/financeiro/exportar?formato=pdf','central-financeiro.pdf')">📄 PDF</button>
  <button class="navy" onclick="downloadAuth('/api/financeiro/exportar?formato=xlsx','central-financeiro.xlsx')">📊 Excel</button>
  <button class="sec" onclick="downloadAuth('/api/financeiro/exportar?formato=csv','central-financeiro.csv')">CSV</button></div>
- <label>Importar CSV do parceiro</label><textarea id="fin_csv" rows="4" placeholder="description,marketplace,amount,status"></textarea>
+ <label>Formato dos valores</label><select id="fin_formato"><option value="automatico">Automático (19.90 ou 19,90)</option><option value="brasileiro">Brasileiro (1.234,56)</option><option value="internacional">Internacional (1,234.56)</option></select><label>Importar CSV do parceiro</label><textarea id="fin_csv" rows="4" placeholder="description,marketplace,amount,status"></textarea>
  <button onclick="importarFinanceiro()">Importar relatório</button></div>
  <div class="card"><h3 style="margin-top:0">Lançar manualmente</h3>
  <div class="f2"><div><label>Tipo</label><select id="f_kind"><option value="comissao">Comissão</option><option value="despesa">Despesa</option></select></div>
@@ -629,8 +632,8 @@ async function vFinanceiro(){let d={resumo:{},items:[]};try{d=await api('/api/fi
  <p><b>Marketplace:</b> ${esc(JSON.stringify(d.por_marketplace||{}))}</p><p><b>Produto:</b> ${esc(JSON.stringify(d.por_produto||{}))}</p>
  <p><b>Campanha:</b> ${esc(JSON.stringify(d.por_campanha||{}))}</p>
  ${(d.items||[]).map(x=>`<p><b>${esc(x.description)}</b> · ${brl(x.amount)} <span class="badge">${esc(x.status)}</span> <small>${esc(x.source)}</small></p>`).join('')||'<p>Nenhum lançamento.</p>'}</div>`}
-async function importarFinanceiro(){try{const d=await api('/api/financeiro/importar',{method:'POST',body:JSON.stringify({csv:$('fin_csv').value})});
- toast(d.criados+' lançamento(s) importados.');vFinanceiro()}catch(e){toast(e.message)}}
+async function importarFinanceiro(){try{const d=await api('/api/financeiro/importar',{method:'POST',body:JSON.stringify({csv:$('fin_csv').value,formato:$('fin_formato').value})});
+ toast(d.criados+' importado(s), '+(d.duplicados||0)+' duplicado(s) ignorado(s).');vFinanceiro()}catch(e){toast(e.message)}}
 async function addFinanceiro2(){try{await api('/api/financeiro',{method:'POST',body:JSON.stringify({kind:$('f_kind').value,
  marketplace:$('f_market').value,description:$('f_desc').value,amount:dinheiro($('f_amount').value),status:$('f_status').value,
  source:'manual',product:$('f_product').value,campaign:$('f_campaign').value})});toast('Lançado ✅');vFinanceiro()}catch(e){toast(e.message)}}
@@ -657,7 +660,7 @@ async function vAjuda(){let d={topicos:[]};try{d=await api('/api/ajuda')}catch(e
  ${(d.topicos||[]).map(x=>`<div class="card"><h3 style="margin-top:0">${esc(x.titulo)}</h3><p>${esc(x.texto)}</p></div>`).join('')}`}
 async function vAdmin(){let d={items:[]},st={};try{d=await api('/api-admin/clientes');st=await api('/api/status-v2')}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🛠️ Painel administrativo geral</h2>
- <h3>Status 2.0</h3><p>🟢 ${(st.verde||[]).map(esc).join(' · ')}</p><p>🟡 ${(st.amarelo||[]).map(esc).join(' · ')}</p>
+ <h3>Status profissional 2.1</h3><p>🟢 ${(st.verde||[]).map(esc).join(' · ')}</p><p>🟡 ${(st.amarelo||[]).map(esc).join(' · ')}</p>
  <p>🔴 ${(st.vermelho||[]).length?(st.vermelho||[]).map(esc).join(' · '):'nenhum item interno pendente'}</p></div>
  ${d.items.map(u=>`<div class="card"><h3 style="margin-top:0">${esc(u.empresa||u.nome||u.email)}</h3>
  <p>${esc(u.nome||'')} · ${esc(u.email||'')} · ${esc(u.whatsapp||'')} · plano ${esc(u.plano)} · ${num(u.ofertas)} oferta(s) · ${u.ativo?'ativo':'bloqueado'}</p>

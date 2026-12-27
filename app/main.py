@@ -5,6 +5,7 @@ from html import escape as hesc
 from urllib.parse import quote
 from collections import defaultdict
 from datetime import datetime,timedelta,timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from cryptography.fernet import Fernet
 from fastapi import FastAPI,Header,HTTPException,Request
@@ -12,7 +13,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.0.0"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.1.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -64,9 +65,9 @@ class Click(Base):
 class Alert(Base):
  __tablename__="alerts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);offer_id=Column(Integer);contact=Column(String(160));target_price=Column(Float);created_at=Column(DateTime(timezone=True),default=now)
 class Integration(Base):
- __tablename__="integrations";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);marketplace=Column(String(80));affiliate_id=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(40),default="não conectado")
+ __tablename__="integrations";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);marketplace=Column(String(80));affiliate_id=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(40),default="não conectado");token_expires_at=Column(DateTime(timezone=True));last_test_at=Column(DateTime(timezone=True));last_error=Column(Text,default="")
 class Finance(Base):
- __tablename__="finance";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);kind=Column(String(40));marketplace=Column(String(80),default="");description=Column(String(240));amount=Column(Float);status=Column(String(40),default="pendente");source=Column(String(40),default="manual");campaign=Column(String(160),default="");product=Column(String(240),default="");created_at=Column(DateTime(timezone=True),default=now)
+ __tablename__="finance";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);kind=Column(String(40));marketplace=Column(String(80),default="");description=Column(String(240));amount=Column(Float);status=Column(String(40),default="pendente");source=Column(String(40),default="manual");campaign=Column(String(160),default="");product=Column(String(240),default="");external_id=Column(String(160),default="");dedupe_key=Column(String(200),default="",index=True);created_at=Column(DateTime(timezone=True),default=now)
 class Idea(Base):
  __tablename__="ideas";id=Column(Integer,primary_key=True);user_id=Column(Integer);tenant_id=Column(Integer);texto=Column(Text);status=Column(String(30),default="pendente");created_at=Column(DateTime(timezone=True),default=now)
 class Chat(Base):
@@ -86,9 +87,9 @@ class AffiliateProfile(Base):
 class Onboarding(Base):
  __tablename__="onboarding";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,unique=True,index=True);step=Column(Integer,default=1);done=Column(Text,default="[]");data=Column(Text,default="{}");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class SocialAccount(Base):
- __tablename__="social_accounts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);platform=Column(String(60));handle=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(60),default="não conectado");consent=Column(Integer,default=0);updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
+ __tablename__="social_accounts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);platform=Column(String(60));handle=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(60),default="não conectado");consent=Column(Integer,default=0);token_expires_at=Column(DateTime(timezone=True));last_error=Column(Text,default="");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Publication(Base):
- __tablename__="publications";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);offer_id=Column(Integer,index=True);channel=Column(String(60));title=Column(String(240),default="");content=Column(Text,default="");media_url=Column(Text,default="");status=Column(String(50),default="rascunho");scheduled_at=Column(DateTime(timezone=True));published_at=Column(DateTime(timezone=True));error=Column(Text,default="");dedupe_key=Column(String(200),unique=True);campaign=Column(String(160),default="");created_at=Column(DateTime(timezone=True),default=now)
+ __tablename__="publications";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);offer_id=Column(Integer,index=True);channel=Column(String(60));title=Column(String(240),default="");content=Column(Text,default="");media_url=Column(Text,default="");status=Column(String(50),default="rascunho");scheduled_at=Column(DateTime(timezone=True));published_at=Column(DateTime(timezone=True));error=Column(Text,default="");dedupe_key=Column(String(200),unique=True);campaign=Column(String(160),default="");attempts=Column(Integer,default=0);next_retry_at=Column(DateTime(timezone=True));created_at=Column(DateTime(timezone=True),default=now)
 class Automation(Base):
  __tablename__="automation";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,unique=True,index=True);enabled=Column(Integer,default=0);paused=Column(Integer,default=0);marketplaces=Column(Text,default="[]");categories=Column(Text,default="[]");channels=Column(Text,default="[]");min_commission=Column(Float,default=0);per_day=Column(Integer,default=3);times=Column(Text,default='["09:00","15:00","19:00"]');interval_minutes=Column(Integer,default=180);budget_limit=Column(Float,default=0);approval=Column(String(30),default="manual");last_run=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Campaign(Base):
@@ -123,7 +124,7 @@ for _ddl in ("ALTER TABLE users ADD COLUMN name VARCHAR(160) DEFAULT ''",
 "ALTER TABLE offers ADD COLUMN sales_count INTEGER DEFAULT 0","ALTER TABLE offers ADD COLUMN favorite INTEGER DEFAULT 0",
 "ALTER TABLE offers ADD COLUMN source VARCHAR(40) DEFAULT 'manual'","ALTER TABLE offers ADD COLUMN external_id VARCHAR(160) DEFAULT ''",
 "ALTER TABLE offers ADD COLUMN stock_status VARCHAR(40) DEFAULT 'disponível'","ALTER TABLE offers ADD COLUMN valid_until TIMESTAMP",
-"ALTER TABLE finance ADD COLUMN campaign VARCHAR(160) DEFAULT ''","ALTER TABLE finance ADD COLUMN product VARCHAR(240) DEFAULT ''"):
+"ALTER TABLE finance ADD COLUMN campaign VARCHAR(160) DEFAULT ''","ALTER TABLE finance ADD COLUMN product VARCHAR(240) DEFAULT ''","ALTER TABLE finance ADD COLUMN external_id VARCHAR(160) DEFAULT ''"):
  try:
   with engine.begin() as _c:_c.execute(text(_ddl))
  except Exception:pass
@@ -216,7 +217,7 @@ def cadastro(b:Cadastro,request:Request):
   s.commit();attempts[chave].append(agora);return payload(u)
 def offer_dict(o,clicks=0):
  disc=round((1-o.price/o.old_price)*100) if o.old_price and o.old_price>o.price else 0
- return {"id":o.id,"title":o.title,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":o.price,"old_price":o.old_price,"freight":o.freight,"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(o.price*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":o.title,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":o.price,"old_price":o.old_price,"freight":o.freight or 0,"total_com_frete":round(o.price+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(o.price*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
  with Session() as s:
@@ -232,8 +233,8 @@ def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
 def comparador(slug:str,group_key:str):
  with Session() as s:
   u=s.query(User).filter_by(slug=slug).first();tid=0 if u and u.role=="Administrador" else (u.id if u else -1)
-  rows=s.query(Offer).filter_by(tenant_id=tid,group_key=group_key,active=1).order_by(Offer.price).all()
-  return {"items":[offer_dict(o) for o in rows],"menor_preco":rows[0].price if rows else None}
+  rows=s.query(Offer).filter_by(tenant_id=tid,group_key=group_key,active=1).all();rows.sort(key=lambda o:o.price+(o.freight or 0))
+  return {"items":[offer_dict(o) for o in rows],"menor_preco":rows[0].price if rows else None,"menor_total_com_frete":round(rows[0].price+(rows[0].freight or 0),2) if rows else None}
 @app.get("/ir/{offer_id}")
 def ir(offer_id:int):
  with Session() as s:
@@ -1260,7 +1261,7 @@ def _dashboard(s,tid):
  "comissoes_recebidas":dsum(lambda r:com(r) and r.status=="recebida"),
  "comissoes_canceladas":dsum(lambda r:com(r) and r.status=="cancelada"),
  "despesas":dsum(lambda r:r.kind=="despesa"),"resultado_liquido":round(dsum(lambda r:com(r) and r.status=="recebida")-dsum(lambda r:r.kind=="despesa"),2),
- "vendas_confirmadas":sales,"cliques":clicks,"anuncios_ativos":s.query(Offer).filter_by(tenant_id=tid,active=1).count(),
+ "comissoes_estimadas_catalogo":round(sum(o.price*(o.commission_rate or 0)/100 for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all()),2),"conversoes":sales,"roi_geral_percent":round((dsum(lambda r:com(r) and r.status=="recebida")-dsum(lambda r:r.kind=="despesa"))/dsum(lambda r:r.kind=="despesa")*100,2) if dsum(lambda r:r.kind=="despesa") else None,"vendas_confirmadas":sales,"cliques":clicks,"anuncios_ativos":s.query(Offer).filter_by(tenant_id=tid,active=1).count(),
  "publicacoes_agendadas":sum(1 for r in pubs if r.status in ("agendada","aguardando aprovação","aguardando conexão")),
  "publicacoes_total":len(pubs),"taxa_conversao":round(sales/clicks*100,2) if clicks else None,
  "aviso":"Cliques não são vendas. Comissão só é aprovada/recebida após confirmação oficial do parceiro."}
@@ -1278,10 +1279,32 @@ class AutomationIn(BaseModel):
 class CampaignIn(BaseModel):
  name:str;channel:str="Orgânico";kind:str="orgânica";budget:float=0;spent:float=0;clicks:int=0
  conversions:float=0;status:str="rascunho";authorized:int=0;source:str="manual"
-class ImportIn(BaseModel):csv:str=""
+class ImportIn(BaseModel):csv:str="";formato:str="automatico"
 class SubscribeIn(BaseModel):plan:str;cycle:str="mensal";method:str="Pix"
 class PasswordIn(BaseModel):current:str="";new:str;repeat:str
 class MfaIn(BaseModel):code:str=""
+
+def _money(value,formato="automatico"):
+ """19.90 e 19,90 = R$ 19,90. Formato selecionado resolve milhares:
+ brasileiro 1.234,56; internacional 1,234.56; automatico detecta."""
+ if isinstance(value,(int,float)):return round(float(value),2)
+ t=str(value or "").strip().replace("R$","").replace(" ","")
+ if not t:return 0.0
+ neg=t.startswith("-");t=t.lstrip("+-")
+ f=str(formato or "automatico").lower()
+ try:
+  if f in ("brasileiro","pt-br","pt_br","br"):
+   t=t.replace(".","").replace(",",".")
+  elif f in ("internacional","en","en-us","us"):
+   t=t.replace(",","")
+  elif "," in t and "." in t:
+   t=t.replace(".","").replace(",",".") if t.rfind(",")>t.rfind(".") else t.replace(",","")
+  elif "," in t:
+   t=t.replace(",",".")
+  # so ponto: decimal (19.90); 1.234 sem centavos vira 1.234 no automatico,
+  # por isso milhares exige formato brasileiro selecionado.
+  return round((-1 if neg else 1)*float(t),2)
+ except Exception:return 0.0
 @app.get("/api/dashboard")
 def dashboard(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -1334,7 +1357,9 @@ def integracoes_v2(authorization:str|None=Header(None)):
    if status=="conectado":cor="verde"
    items.append({"marketplace":m,**MARKET_INFO[m],"affiliate_id":r.affiliate_id if r else "",
    "credenciais_salvas":bool(r and r.credentials_enc),"status":status,"semaforo":cor,
-   "manual":"Sem API aprovada, cadastre o link oficial manualmente em Minhas ofertas."})
+   "manual":"Sem API aprovada, cadastre o link oficial manualmente em Minhas ofertas.",
+   "solucao":"Verde só após validação oficial. Amarelo: aguarde aprovação/credencial. Vermelho: cadastre-se como afiliado e salve ID/link oficial; nunca informe senha pessoal.",
+   "token_expira_em":r.token_expires_at.isoformat() if r and r.token_expires_at else None,"ultimo_erro":r.last_error if r else ""})
   return {"items":items}
 @app.post("/api/integracoes/{marketplace}/testar")
 def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
@@ -1344,7 +1369,7 @@ def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
   r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=marketplace).first()
   if not r or (not r.credentials_enc and not r.affiliate_id):
    return {"ok":False,"semaforo":"vermelho","status":"não conectado","mensagem":"Cadastre o ID/link oficial ou as credenciais oficiais primeiro."}
-  r.status="credenciais salvas — aguardando validação oficial" if r.credentials_enc else "link manual"
+  r.status="credenciais salvas — aguardando validação oficial" if r.credentials_enc else "link manual";r.last_test_at=now();r.last_error=""
   _audit(s,p,"teste integração",marketplace);s.commit()
   return {"ok":False,"semaforo":"amarelo","status":r.status,
   "mensagem":"Não fingimos conexão: a validação depende da aprovação/API oficial deste parceiro. O link manual já pode ser usado."}
@@ -1358,8 +1383,7 @@ def importar_produtos(b:ImportIn,authorization:str|None=Header(None)):
   for row in reader:
    title=(row.get("title") or row.get("produto") or "").strip();url=(row.get("affiliate_url") or row.get("link") or "").strip()
    market=(row.get("marketplace") or "Outro").strip()
-   try:price=float(str(row.get("price") or row.get("preco") or "0").replace(".","").replace(",","."))
-   except Exception:price=0
+   price=_money(row.get("price") or row.get("preco") or "0",b.formato)
    if not title or not url.startswith(("https://","http://")) or price<=0 or market not in MARKETS:ignored+=1;continue
    ext=(row.get("external_id") or row.get("id") or "").strip()
    o=s.query(Offer).filter_by(tenant_id=tid,external_id=ext).first() if ext else None
@@ -1371,9 +1395,12 @@ def importar_produtos(b:ImportIn,authorization:str|None=Header(None)):
    o.category=(row.get("category") or row.get("categoria") or "Geral")[:100];o.marketplace=market;o.price=price
    o.affiliate_url=url;o.image_url=(row.get("image_url") or row.get("imagem") or "")[:2000]
    o.coupon=(row.get("coupon") or row.get("cupom") or "")[:80];o.external_id=ext;o.source="importação autorizada"
+   o.old_price=_money(row.get("old_price") or row.get("preco_antigo") or 0,b.formato);o.freight=_money(row.get("freight") or row.get("frete") or 0,b.formato)
+   o.commission_rate=_money(row.get("commission_rate") or row.get("comissao") or 0,b.formato);o.rating=_money(row.get("rating") or row.get("avaliacao") or 0,b.formato)
+   o.stock_status=(row.get("stock_status") or row.get("estoque") or o.stock_status or "disponível")[:40]
    o.group_key=o.group_key or slugify(title);o.active=1;s.add(o);s.flush()
   _audit(s,p,"importação produtos",f"{created}/{updated}/{ignored}");s.commit()
- return {"ok":True,"criados":created,"atualizados":updated,"ignorados":ignored,
+ return {"ok":True,"criados":created,"atualizados":updated,"ignorados":ignored,"formato":b.formato,
  "aviso":"Importação de arquivo/relatório autorizado. Nenhuma extração clandestina foi feita."}
 @app.get("/api/produtos")
 def produtos(q:str="",marketplace:str="",category:str="",min_price:float=0,max_price:float=0,
@@ -1408,7 +1435,7 @@ def redes_get(authorization:str|None=Header(None)):
   return {"items":[{"platform":x,**SOCIAL_INFO[x],"handle":rows[x].handle if x in rows else "",
   "credenciais_salvas":bool(x in rows and rows[x].credentials_enc),"consent":bool(x in rows and rows[x].consent),
   "status":rows[x].status if x in rows else "não conectado",
-  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho")} for x in SOCIALS]}
+  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":rows[x].last_error if x in rows else ""} for x in SOCIALS]}
 @app.put("/api/redes-sociais")
 def redes_put(b:SocialIn,authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -1569,19 +1596,22 @@ def financeiro_v2(authorization:str|None=Header(None)):
   "created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 @app.post("/api/financeiro/importar")
 def financeiro_importar(b:ImportIn,authorization:str|None=Header(None)):
- p=auth(authorization);tid=tenant(p);created=ignored=0
+ p=auth(authorization);tid=tenant(p);created=ignored=duplicados=0
  with Session() as s:
   for row in csv.DictReader(io.StringIO(b.csv)):
    desc=(row.get("description") or row.get("descricao") or "").strip()
-   try:amount=float(str(row.get("amount") or row.get("valor") or "0").replace(".","").replace(",","."))
-   except Exception:amount=0
+   amount=_money(row.get("amount") or row.get("valor") or "0",b.formato)
    if not desc or amount==0:ignored+=1;continue
-   s.add(Finance(tenant_id=tid,kind=(row.get("kind") or row.get("tipo") or "comissao").strip(),
-   marketplace=(row.get("marketplace") or "").strip(),description=desc[:240],amount=amount,
-   status=(row.get("status") or "pendente").strip(),source="relatório importado",
-   campaign=(row.get("campaign") or row.get("campanha") or "")[:160],product=(row.get("product") or row.get("produto") or "")[:240]));created+=1
-  _audit(s,p,"importação financeira",created);s.commit()
- return {"ok":True,"criados":created,"ignorados":ignored,"aviso":"Valores importados ficam identificados pela fonte; confira com o relatório oficial."}
+   kind=(row.get("kind") or row.get("tipo") or "comissao").strip();market=(row.get("marketplace") or "").strip()
+   status=(row.get("status") or "pendente").strip();campaign=(row.get("campaign") or row.get("campanha") or "")[:160]
+   product=(row.get("product") or row.get("produto") or "")[:240];ext=(row.get("external_id") or row.get("id") or row.get("pedido") or "").strip()[:160]
+   data=(row.get("date") or row.get("data") or "").strip()
+   dedupe=hashlib.sha256(f"{tid}|{ext or desc}|{market}|{amount:.2f}|{status}|{product}|{campaign}|{data}".encode()).hexdigest()
+   if s.query(Finance).filter_by(tenant_id=tid,dedupe_key=dedupe).first():duplicados+=1;continue
+   s.add(Finance(tenant_id=tid,kind=kind,marketplace=market,description=desc[:240],amount=amount,
+   status=status,source="relatório importado",campaign=campaign,product=product,external_id=ext,dedupe_key=dedupe));created+=1;s.flush()
+  _audit(s,p,"importação financeira",f"{created}/{duplicados}");s.commit()
+ return {"ok":True,"criados":created,"ignorados":ignored,"duplicados":duplicados,"formato":b.formato,"aviso":"Reimportação não duplica. Valores ficam identificados pela fonte; confira com o relatório oficial."}
 @app.get("/api/financeiro/exportar")
 def financeiro_exportar(formato:str="csv",authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -1721,8 +1751,8 @@ def ajuda():
 @app.get("/api/status-v2")
 def status_v2(authorization:str|None=Header(None)):
  p=auth(authorization)
- return {"versao":VERSAO,"verde":["Assistente 9 etapas","Dashboard real","Produtos/filtros/favoritos","IA local editável",
- "Piloto automático com fila e pausa","Vitrine pública","Financeiro/importação/exportação","Campanhas manuais","Análise por dados reais",
+ return {"versao":VERSAO,"verde":["Painel com 4 botões principais","Assistente 9 etapas","Dashboard real","Produtos/filtros/favoritos","IA local editável",
+ "Piloto automático com fila e pausa","Vitrine pública","Financeiro/importação 19.90=19,90 sem duplicar/exportação","Fila persistente no banco com recuperação e horários America/Fortaleza","Campanhas manuais","Análise por dados reais",
  "SaaS/DEMO 14 dias/limites","MFA, auditoria e backup manual","Central de ajuda"],
  "amarelo":["APIs de marketplaces aguardando credenciais/aprovação","Publicação automática aguardando apps oficiais das redes",
  "Meta/Google/TikTok Ads aguardando aprovação","Pagamento Pix/boleto/cartão aguardando provedor conectado",
@@ -1734,13 +1764,14 @@ def _scheduler():
   try:
    with Session() as s:
     for cfg in s.query(Automation).filter_by(enabled=1,paused=0).all():
-     hhmm=now().strftime("%H:%M")
+     hhmm=datetime.now(ZoneInfo("America/Fortaleza")).strftime("%H:%M")
      if hhmm in _json_list(cfg.times):_run_autopilot(s,cfg.tenant_id)
-    due=s.query(Publication).filter(Publication.status=="agendada",Publication.scheduled_at<=now()).all()
+    due=s.query(Publication).filter(Publication.status.in_(["agendada","aguardando conexão"]),Publication.scheduled_at<=now()).all()
     for r in due:
      social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
      if not social or social.status!="conectado":
-      r.status="aguardando conexão";r.error="Conexão oficial ainda não aprovada; use compartilhamento manual assistido."
+      r.status="aguardando conexão";r.attempts=(r.attempts or 0)+1;r.next_retry_at=now()+timedelta(hours=1)
+      r.error="Fila persistente recuperada após reinício. Conexão oficial ainda não aprovada; use compartilhamento manual assistido."
     s.commit()
   except Exception:pass
 if os.environ.get("DISABLE_SCHEDULER")!="1":

@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.0.0 — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.1.0 profissional — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -43,3 +43,14 @@ limites, DEMO 14 dias, MFA TOTP, auditoria e backup manual.
 
 Status honesto: APIs/publicação automática/pagamento só após credenciais e
 aprovação oficial. Nada de conexão, venda, comissão ou publicação simulada.
+
+## Atualização profissional 2.1.0
+Painel com 4 botões principais (Conectar plataformas, Encontrar produtos,
+Divulgar ofertas, Acompanhar ganhos), SHEIN entre os marketplaces, status
+verde/amarelo/vermelho com solução em cada integração/rede, importação
+monetária corrigida (19.90 e 19,90 = R$ 19,90; formato brasileiro ou
+internacional selecionável), financeiro sem duplicar em reimportação,
+comissão estimada do catálogo separada da confirmada, ROI geral, comparador
+pelo total com frete e fila persistente no banco com recuperação após
+reinício e horários America/Fortaleza. Integração automática só com
+credenciais/aprovação oficiais; sem isso, link e compartilhamento manuais.

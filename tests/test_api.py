@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.0.0'
+ assert c.get('/health').json()['versao']=='2.1.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.0.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.1.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -162,3 +162,29 @@ def test_minha_ideia_anexo_e_reparo():
  html=c.get('/').text
  for trecho in ['+ 📎 Foto/print','ideia_anexo','anexoPreview','escolherAnexoIdeia','reparo automático']:
   assert trecho in html,trecho
+
+
+def test_profissional_21_money_dedupe_painel():
+ from app.main import _money
+ assert _money('19.90')==19.90 and _money('19,90')==19.90
+ assert _money('1.234,56','brasileiro')==1234.56
+ assert _money('1,234.56','internacional')==1234.56
+ assert _money('1.234,56')==1234.56 and _money('1,234.56')==1234.56
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ html=c.get('/').text
+ for trecho in ['Conectar plataformas','Encontrar produtos','Divulgar ofertas','Acompanhar ganhos','SHEIN','imp_formato','fin_formato']:
+  assert trecho in html,trecho
+ csvp='title,marketplace,price,old_price,freight,commission_rate,affiliate_url,external_id\nProduto 19,SHEIN,19.90,29,90,5.00,10,https://example.com/p19,p19'
+ # price internacional e old brasileiro nao misturam: usa automatico com aspas CSV
+ csvp='title,marketplace,price,old_price,freight,commission_rate,affiliate_url,external_id\n"Produto 19",SHEIN,19.90,"29,90","5,00",10,https://example.com/p19,p19'
+ d=c.post('/api/produtos/importar',headers=h,json={'csv':csvp,'formato':'automatico'}).json();assert d['criados']==1,d
+ prod=[x for x in c.get('/api/produtos',headers=h).json()['items'] if x['external_id']=='p19'][0]
+ assert prod['price']==19.90 and prod['old_price']==29.90 and prod['total_com_frete']==24.90
+ csvf='description,marketplace,amount,status,external_id\nComissao 19,SHEIN,19.90,pendente,pedido-19\nComissao BR,SHEIN,"19,90",aprovada,pedido-br'
+ d1=c.post('/api/financeiro/importar',headers=h,json={'csv':csvf,'formato':'automatico'}).json();assert d1['criados']==2,d1
+ d2=c.post('/api/financeiro/importar',headers=h,json={'csv':csvf,'formato':'automatico'}).json()
+ assert d2['criados']==0 and d2['duplicados']==2,d2
+ dash=c.get('/api/dashboard',headers=h).json();assert dash['comissoes_estimadas_catalogo']>=1.99
+ ints=c.get('/api/integracoes-v2',headers=h).json()['items']
+ shein=[x for x in ints if x['marketplace']=='SHEIN'][0];assert shein['semaforo'] in ('vermelho','amarelo') and 'senha pessoal' in shein['solucao']
+ redes=c.get('/api/redes-sociais',headers=h).json()['items'];assert len(redes)==8 and all(x['solucao'] for x in redes)
