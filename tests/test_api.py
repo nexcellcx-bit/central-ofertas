@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.2.6'
+ assert c.get('/health').json()['versao']=='2.3.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.6'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -333,3 +333,87 @@ def test_oferta_duplicada_mesmo_link_nao_duplica_e_preserva_cliques():
  itens=[o for o in c.get('/api/ofertas',headers=h).json()['items'] if o['title'].startswith('Brinox')]
  assert len(itens)==1 and itens[0]['id']==primeira['id'] and itens[0]['clicks']==2
  assert 'sem duplicar' in c.get('/').text
+
+def test_marketplaces_automaticos_oficiais(monkeypatch):
+ import app.main as main
+ # assinatura Shopee conhecida: SHA256(app_id+timestamp+payload+secret)
+ assert main._shopee_assinatura('123','seg','{"query":"x"}',1700000000)== \
+  hashlib.sha256(b'1231700000000{"query":"x"}seg').hexdigest()
+ assert main._comissao_pct('0.12')==12 and main._comissao_pct('5.0%')==5
+ r=c.post('/api/cadastro',json={'nome':'S','empresa':'Loja S','email':'s@s.com',
+  'whatsapp':'(99) 97777-7777','senha':'senha123','repita_senha':'senha123','desejo':'shopee automatico'})
+ assert r.status_code==201,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ itens=c.get('/api/marketplaces-auto',headers=h).json()['items']
+ por={x['marketplace']:x for x in itens}
+ assert por['Shopee']['semaforo']=='vermelho' and por['Mercado Livre']['manual']
+ assert 'sem API pública' in por['Magazine Luiza']['status']
+ # credencial cifrada e nunca devolvida
+ assert c.put('/api/marketplaces-auto/Shopee/credenciais',headers=h,
+  json={'campos':{'app_id':'app123','secret':'segredo-shopee'}}).status_code==200
+ itens=c.get('/api/marketplaces-auto',headers=h).json()
+ assert 'segredo-shopee' not in str(itens) and 'app123' not in str(itens)
+ # GraphQL controlado (sem rede): produto + conversão + link
+ chamadas=[]
+ def fake_graphql(cred,query):
+  chamadas.append(query)
+  assert cred['app_id']=='app123'
+  if 'generateShortLink' in query:
+   return {'generateShortLink':{'shortLink':'https://s.shopee.com.br/abc'}}
+  if 'conversionReport' in query:
+   return {'conversionReport':{'nodes':[{'checkoutId':'chk1','estimatedTotalCommission':'7.50'}],
+    'pageInfo':{'scrollId':'','hasNextPage':False}}}
+  return {'productOfferV2':{'nodes':[
+   {'itemId':11,'shopId':22,'productName':'Fone Shopee','imageUrl':'https://img/x.jpg',
+    'priceMin':'50.00','priceDiscountRate':'0.5','commissionRate':'0.12','sales':900,
+    'ratingStar':'4.8','shopName':'Loja','offerLink':'https://s.shopee.com.br/fone',
+    'productCatIds':[100]}],
+   'pageInfo':{'page':1,'limit':50,'hasNextPage':False}}}
+ monkeypatch.setattr(main,'_shopee_graphql',fake_graphql)
+ assert c.post('/api/marketplaces-auto/Shopee/testar',headers=h,json={}).json()['semaforo']=='verde'
+ c.put('/api/marketplaces-auto/Shopee/config',headers=h,json={'auto_sync':1,'keyword':'','limit':50})
+ d=c.post('/api/marketplaces-auto/Shopee/sincronizar',headers=h,json={}).json()
+ assert d['criados']==1 and d['conversoes']['criados']==1,d
+ ofertas=c.get('/api/ofertas',headers=h).json()['items']
+ fone=[o for o in ofertas if o['marketplace']=='Shopee'][0]
+ assert fone['price']==50 and fone['old_price']==100 and fone['commission_rate']==12
+ resumo=c.get('/api/marketplaces-auto/Shopee/resumo',headers=h).json()
+ assert resumo['comissoes_pendentes']==7.5 and resumo['ofertas_ativas']==1
+ # re-sincronizar não duplica oferta nem comissão
+ d2=c.post('/api/marketplaces-auto/Shopee/sincronizar',headers=h,json={}).json()
+ assert d2['criados']==0 and d2['atualizados']==1 and d2['conversoes']['atualizados']==1
+ assert len([o for o in c.get('/api/ofertas',headers=h).json()['items']
+  if o['marketplace']=='Shopee'])==1
+ link=c.post('/api/marketplaces-auto/Shopee/link',headers=h,
+  json={'url':'https://shopee.com.br/produto','sub_ids':['insta gram']}).json()
+ assert link['link']=='https://s.shopee.com.br/abc'
+ assert 'instagram' in chamadas[-1]
+ # divulgar melhores cria publicação com identificação de afiliado, sem duplicar
+ pub=c.post('/api/marketplaces-auto/Shopee/divulgar-melhores',headers=h,
+  json={'channel':'Instagram','quantity':3}).json()
+ assert pub['criadas']==1
+ pubs=c.get('/api/publicacoes',headers=h).json()['items']
+ assert any('Link de afiliado' in x['content'] for x in pubs)
+ assert c.post('/api/marketplaces-auto/Shopee/divulgar-melhores',headers=h,
+  json={'channel':'Instagram','quantity':3}).json()['criadas']==0
+ # ML/Magalu manual honesto no teste genérico
+ ml=c.post('/api/integracoes/Mercado%20Livre/testar',headers=h,json={}).json()
+ assert ml['status']=='manual honesto' and 'não tem API pública' in ml['mensagem']
+ # AliExpress/Awin/Hotmart: assinatura e financeiro sem duplicar (controlado)
+ assert main._ali_assinatura('sec',{'b':'2','a':'1'})== \
+  hashlib.md5(b'seca1b2sec').hexdigest().upper()
+ monkeypatch.setattr(main,'_awin_chamada',lambda cred,caminho:
+  [{'id':1}] if 'programmes' in caminho else
+  [{'id':'tx1','commissionAmount':{'amount':'12.30'},'commissionStatus':'approved','advertiserId':9}])
+ c.put('/api/marketplaces-auto/Awin/credenciais',headers=h,
+  json={'campos':{'publisher_id':'123','api_token':'tok-awin'}})
+ d=c.post('/api/marketplaces-auto/Awin/sincronizar',headers=h,json={}).json()
+ assert d['criados']==1 and d['programas_aprovados']==1
+ assert c.post('/api/marketplaces-auto/Awin/sincronizar',headers=h,json={}).json()['atualizados']==1
+ assert c.get('/api/marketplaces-auto/Awin/resumo',headers=h).json()['comissoes_aprovadas']==12.3
+ # isolamento: outro cliente não vê credencial nem oferta Shopee
+ r2=c.post('/api/cadastro',json={'nome':'T','empresa':'Loja T','email':'t@t.com',
+  'whatsapp':'(99) 96666-6666','senha':'senha123','repita_senha':'senha123','desejo':'isolar'})
+ h2={'Authorization':'Bearer '+r2.json()['token']}
+ assert c.get('/api/ofertas',headers=h2).json()['items']==[]
+ assert 'segredo-shopee' not in str(c.get('/api/marketplaces-auto',headers=h2).json())

@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.6"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.3.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -26,13 +26,13 @@ engine=create_engine(DB,pool_pre_ping=True,connect_args=args); Session=sessionma
 SECRET=os.environ.get("SECRET_KEY","dev-central-ofertas"); FERNET=Fernet(base64.urlsafe_b64encode(hashlib.sha256(SECRET.encode()).digest()))
 MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"]
 MARKET_INFO={
-"Mercado Livre":{"icone":"🟡","cadastro":"https://www.mercadolivre.com.br/afiliados","api":"API oficial mediante aprovação do programa"},
-"Shopee":{"icone":"🟠","cadastro":"https://affiliate.shopee.com.br/","api":"API oficial mediante aprovação do programa"},
-"Amazon":{"icone":"🟧","cadastro":"https://associados.amazon.com.br/","api":"Product Advertising API mediante elegibilidade"},
-"AliExpress":{"icone":"🔴","cadastro":"https://portals.aliexpress.com/","api":"API de afiliados mediante aprovação"},
-"Magazine Luiza":{"icone":"🔵","cadastro":"https://www.parceiromagalu.com.br/","api":"Links oficiais; API conforme programa"},
-"Awin":{"icone":"🟣","cadastro":"https://www.awin.com/br/afiliados","api":"API oficial mediante conta aprovada"},
-"Hotmart":{"icone":"🔥","cadastro":"https://hotmart.com/pt-br/afiliados","api":"API oficial mediante conta aprovada"},
+"Mercado Livre":{"icone":"🟡","cadastro":"https://www.mercadolivre.com.br/afiliados","api":"Manual honesto: sem API pública de afiliado; link oficial + importação pelo link"},
+"Shopee":{"icone":"🟠","cadastro":"https://affiliate.shopee.com.br/","api":"Shopee Affiliate Open API GraphQL oficial — conecte em Marketplaces automáticos"},
+"Amazon":{"icone":"🟧","cadastro":"https://associados.amazon.com.br/","api":"PA-API 5 oficial mediante elegibilidade — conecte em Marketplaces automáticos"},
+"AliExpress":{"icone":"🔴","cadastro":"https://portals.aliexpress.com/","api":"AliExpress Affiliate API oficial — conecte em Marketplaces automáticos"},
+"Magazine Luiza":{"icone":"🔵","cadastro":"https://www.parceiromagalu.com.br/","api":"Manual honesto: sem API pública de afiliado; link oficial do Parceiro Magalu"},
+"Awin":{"icone":"🟣","cadastro":"https://www.awin.com/br/afiliados","api":"Awin Publisher API oficial — conecte em Marketplaces automáticos"},
+"Hotmart":{"icone":"🔥","cadastro":"https://hotmart.com/pt-br/afiliados","api":"Hotmart API oficial OAuth — conecte em Marketplaces automáticos"},
 "Eduzz":{"icone":"🟢","cadastro":"https://www.eduzz.com/","api":"API oficial mediante conta aprovada"},
 "Monetizze":{"icone":"🟤","cadastro":"https://www.monetizze.com.br/","api":"API oficial mediante conta aprovada"},
 "SHEIN":{"icone":"⚫","cadastro":"https://br.shein.com/","api":"Programa conforme disponibilidade oficial"},
@@ -1747,6 +1747,11 @@ def integracoes_v2(authorization:str|None=Header(None)):
 def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
  p=auth(authorization)
  if marketplace not in MARKETS:raise HTTPException(400,"Marketplace inválido")
+ if marketplace in AUTO_MARKETS and AUTO_MARKETS[marketplace]["campos"]:
+  return auto_testar(marketplace,authorization)
+ if marketplace in ("Mercado Livre","Magazine Luiza"):
+  return {"ok":False,"semaforo":"amarelo","status":"manual honesto",
+  "mensagem":marketplace+" não tem API pública de afiliado: gere o link oficial no app/painel e cole em Minhas ofertas. Nada é simulado."}
  with Session() as s:
   r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=marketplace).first()
   if not r or (not r.credentials_enc and not r.affiliate_id):
@@ -2135,11 +2140,596 @@ def status_v2(authorization:str|None=Header(None)):
  p=auth(authorization)
  return {"versao":VERSAO,"verde":["Painel com 4 botões principais","Assistente 9 etapas","Dashboard real","Produtos/filtros/favoritos","IA local editável",
  "Piloto automático com fila e pausa","Vitrine pública","Financeiro/importação 19.90=19,90 sem duplicar/exportação","Fila persistente no banco com recuperação e horários America/Fortaleza","Campanhas manuais","Análise por dados reais",
- "SaaS/DEMO 14 dias/limites","MFA, auditoria e backup manual","Central de ajuda"],
- "amarelo":["APIs de marketplaces aguardando credenciais/aprovação","Publicação automática aguardando apps oficiais das redes",
+ "SaaS/DEMO 14 dias/limites","MFA, auditoria e backup manual","Central de ajuda","Marketplaces automáticos oficiais: Shopee GraphQL, AliExpress, Amazon PA-API, Awin e Hotmart com credencial cifrada, teste real, importação, links, sync 30 min, duplicados/expirados e histórico","Mercado Livre e Magalu manuais honestos, sem API pública de afiliado"],
+ "amarelo":["Credenciais/aprovação oficiais de Shopee, AliExpress, Amazon, Awin e Hotmart (cada afiliado usa as suas)","Publicação automática aguardando apps oficiais das redes",
  "Meta/Google/TikTok Ads aguardando aprovação","Pagamento Pix/boleto/cartão aguardando provedor conectado",
  "Backup automático externo e servidor sempre acordado dependem de plano de produção"],
  "vermelho":[]}
+
+# ================= MARKETPLACES AUTOMÁTICOS OFICIAIS 2.3 =================
+# Shopee Affiliate Open API (GraphQL assinado), AliExpress Affiliate API,
+# Amazon Product Advertising API 5, Awin Publisher API e Hotmart API:
+# integração real somente com credenciais oficiais do próprio afiliado,
+# guardadas cifradas no servidor (Fernet) e nunca devolvidas ao navegador.
+# Mercado Livre e Magazine Luiza NÃO têm API pública de afiliado: ficam
+# manuais honestos (link oficial colado/importado pelo link), sem simular
+# conexão, produto, venda ou comissão. Sem credencial aprovada, o status
+# fica amarelo/vermelho com a solução escrita.
+from urllib.parse import urlencode as _urlencode
+class MarketplaceConfig(Base):
+ __tablename__="marketplace_configs";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True)
+ marketplace=Column(String(80));auto_sync=Column(Integer,default=0);interval_minutes=Column(Integer,default=30)
+ config=Column(Text,default="{}");last_sync_at=Column(DateTime(timezone=True));next_sync_at=Column(DateTime(timezone=True))
+ last_status=Column(String(60),default="nunca sincronizado");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
+class SyncLog(Base):
+ __tablename__="sync_logs";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True)
+ marketplace=Column(String(80));kind=Column(String(40),default="sincronização");status=Column(String(40),default="ok")
+ detail=Column(Text,default="");created=Column(Integer,default=0);updated=Column(Integer,default=0)
+ ignored=Column(Integer,default=0);expired=Column(Integer,default=0);created_at=Column(DateTime(timezone=True),default=now)
+try:Base.metadata.create_all(engine)
+except Exception:pass
+AUTO_MARKETS={
+"Shopee":{"icone":"🟠","portal":"https://affiliate.shopee.com.br/","api":"Shopee Affiliate Open API (GraphQL oficial)",
+ "campos":[["app_id","App ID da Shopee"],["secret","App Secret da Shopee"]],
+ "capacidades":["Importar produtos, fotos, preços, desconto e comissão","Gerar link curto de afiliado (generateShortLink)",
+  "Sincronizar a cada 30 minutos","Relatório de conversões/comissões (conversionReport)"],
+ "permissao":"App ID e App Secret são liberados no portal de afiliados da Shopee após aprovação no programa. Sem aprovação, nada é simulado."},
+"AliExpress":{"icone":"🔴","portal":"https://portals.aliexpress.com/","api":"AliExpress Affiliate API oficial (Open Platform)",
+ "campos":[["app_key","App Key"],["app_secret","App Secret"],["tracking_id","Tracking ID (PID)"]],
+ "capacidades":["Buscar produtos de afiliado com preço e comissão","Gerar link de promoção oficial","Sincronizar a cada 30 minutos"],
+ "permissao":"Exige app aprovado no AliExpress Open Platform com permissão de afiliado. Sem aprovação, nada é simulado."},
+"Amazon":{"icone":"🟧","portal":"https://associados.amazon.com.br/","api":"Amazon Product Advertising API 5 (PA-API)",
+ "campos":[["access_key","Access Key PA-API"],["secret_key","Secret Key PA-API"],["partner_tag","Partner Tag (ex.: sualoja-20)"]],
+ "capacidades":["Buscar produtos com foto e preço (SearchItems)","Link já sai com sua Partner Tag","Sincronizar a cada 30 minutos"],
+ "permissao":"A PA-API só libera após elegibilidade do Amazon Associados (vendas qualificadas recentes). Comissão não vem na API: fica sem inventar."},
+"Awin":{"icone":"🟣","portal":"https://www.awin.com/br/afiliados","api":"Awin Publisher API oficial",
+ "campos":[["publisher_id","Publisher ID"],["api_token","Token da API Awin"]],
+ "capacidades":["Testar programas aprovados","Importar transações/comissões oficiais","Sincronizar a cada 30 minutos"],
+ "permissao":"Token gerado na conta Awin aprovada. Produtos da Awin entram pelo feed/CSV autorizado; a API sincroniza programas e comissões."},
+"Hotmart":{"icone":"🔥","portal":"https://hotmart.com/pt-br/afiliados","api":"Hotmart API oficial (OAuth)",
+ "campos":[["client_id","Client ID"],["client_secret","Client Secret"]],
+ "capacidades":["Importar histórico de vendas/comissões oficiais","Sincronizar a cada 30 minutos"],
+ "permissao":"Credenciais criadas na área de desenvolvedor da Hotmart. Produto Hotmart entra com link oficial manual; a API sincroniza vendas/comissões."},
+"Mercado Livre":{"icone":"🟡","portal":"https://www.mercadolivre.com.br/afiliados","api":"Sem API pública de afiliado",
+ "campos":[],"capacidades":["Link oficial gerado no app/painel e colado na Central","Importação automática pelo link (produto/preço/foto)"],
+ "permissao":"Manual honesto: o Mercado Livre não libera API pública de afiliado. Gere o link no app e cole em Minhas ofertas."},
+"Magazine Luiza":{"icone":"🔵","portal":"https://www.parceiromagalu.com.br/","api":"Sem API pública de afiliado",
+ "campos":[],"capacidades":["Link oficial do Parceiro Magalu colado na Central"],
+ "permissao":"Manual honesto: o Magalu não libera API pública de afiliado. Gere o link no painel do parceiro e cole em Minhas ofertas."}}
+def _credenciais(s,tid,marketplace):
+ r=s.query(Integration).filter_by(tenant_id=tid,marketplace=marketplace).first()
+ if not r or not r.credentials_enc:return {},r
+ try:raw=FERNET.decrypt(r.credentials_enc.encode()).decode()
+ except Exception:return {},r
+ try:
+  d=json.loads(raw);return (d if isinstance(d,dict) else {"token":raw}),r
+ except Exception:return {"token":raw},r
+def _config_auto(s,tid,marketplace):
+ r=s.query(MarketplaceConfig).filter_by(tenant_id=tid,marketplace=marketplace).first()
+ if not r:r=MarketplaceConfig(tenant_id=tid,marketplace=marketplace);s.add(r);s.flush()
+ try:cfg=json.loads(r.config or "{}")
+ except Exception:cfg={}
+ return r,cfg if isinstance(cfg,dict) else {}
+def _log_sync(s,tid,marketplace,kind,status,detail="",created=0,updated=0,ignored=0,expired=0):
+ s.add(SyncLog(tenant_id=tid,marketplace=marketplace,kind=kind,status=status,detail=str(detail)[:1000],
+ created=created,updated=updated,ignored=ignored,expired=expired))
+def _http_json(url,method="GET",body=None,headers=None,timeout=25):
+ data=None
+ if body is not None:data=body if isinstance(body,(bytes,str)) else json.dumps(body)
+ if isinstance(data,str):data=data.encode()
+ req=UrlRequest(url,data=data,method=method,headers={"User-Agent":"IDEIA-Central-Ofertas/2.3",**(headers or {})})
+ try:
+  with urlopen(req,timeout=timeout) as resp:
+   raw=resp.read(3000000).decode("utf-8","replace")
+   return resp.status,(json.loads(raw) if raw.strip() else {})
+ except HTTPError as e:
+  raw=e.read(500000).decode("utf-8","replace") if e.fp else ""
+  try:parsed=json.loads(raw) if raw.strip() else {}
+  except Exception:parsed={"raw":raw[:500]}
+  return e.code,parsed
+def _num(v):
+ try:return float(str(v).replace("%","").replace(",","."))
+ except Exception:return 0.0
+def _comissao_pct(v):
+ # Shopee devolve fração ("0.12") ou percentual ("12"); AliExpress "5.0%".
+ n=_num(v)
+ if 0<n<=1:n*=100
+ return round(min(max(n,0),100),2)
+def _upsert_oferta_auto(s,tid,marketplace,dados):
+ ext=str(dados.get("external_id") or "")
+ o=_oferta_existente(s,tid,marketplace,dados["affiliate_url"],ext)
+ novo=o is None
+ if novo:o=Offer(tenant_id=tid)
+ for campo in ("title","description","category","price","old_price","image_url","affiliate_url",
+  "commission_rate","rating","sales_count","stock_status","external_id","source"):
+  valor=dados.get(campo)
+  if valor not in (None,""):setattr(o,campo,valor)
+ o.marketplace=marketplace;o.active=1;o.group_key=o.group_key or slugify(o.title)
+ o.updated_at=now();s.add(o);s.flush()
+ return o,novo
+def _upsert_financeiro_auto(s,tid,marketplace,ext,descricao,valor,status,produto=""):
+ dedupe=hashlib.sha256(f"{tid}|{marketplace}|{ext}".encode()).hexdigest()
+ r=s.query(Finance).filter_by(tenant_id=tid,dedupe_key=dedupe).first()
+ novo=r is None
+ if novo:r=Finance(tenant_id=tid,kind="comissao",marketplace=marketplace,dedupe_key=dedupe,external_id=str(ext)[:160])
+ r.description=str(descricao)[:240];r.amount=round(float(valor or 0),2);r.status=status
+ r.source=f"{marketplace} API oficial";r.product=str(produto or "")[:240];s.add(r);s.flush()
+ return novo
+# ---------- Shopee Affiliate Open API (GraphQL assinado SHA-256) ----------
+SHOPEE_ENDPOINT=os.environ.get("SHOPEE_AFFILIATE_ENDPOINT","https://open-api.affiliate.shopee.com.br/graphql")
+def _shopee_assinatura(app_id,secret,payload,timestamp):
+ return hashlib.sha256(f"{app_id}{timestamp}{payload}{secret}".encode()).hexdigest()
+def _shopee_graphql(cred,query):
+ app_id=str(cred.get("app_id") or "").strip();secret=str(cred.get("secret") or "").strip()
+ if not app_id or not secret:raise HTTPException(400,"Cadastre o App ID e o App Secret da Shopee (portal de afiliados) antes de conectar.")
+ payload=json.dumps({"query":query},separators=(",",":"),ensure_ascii=False)
+ ultimo=""
+ for tentativa in range(3):
+  ts=int(time.time())
+  headers={"Content-Type":"application/json",
+   "Authorization":f"SHA256 Credential={app_id}, Timestamp={ts}, Signature={_shopee_assinatura(app_id,secret,payload,ts)}"}
+  try:status,data=_http_json(SHOPEE_ENDPOINT,"POST",payload,headers)
+  except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a API da Shopee agora: {e}")
+  erros=data.get("errors") if isinstance(data,dict) else None
+  if status==429 or (erros and any(str((e.get("extensions") or {}).get("code"))=="10030" for e in erros if isinstance(e,dict))):
+   ultimo="Limite de chamadas da Shopee (rate limit). Aguarde e tente de novo."
+   time.sleep(2*(tentativa+1));continue
+  if erros:
+   msgs="; ".join(str(e.get("message") or e) for e in erros if isinstance(e,dict))[:400]
+   raise HTTPException(502,f"A Shopee recusou a chamada: {msgs or 'erro GraphQL'}. Confira App ID/Secret e a aprovação no programa.")
+  if status>=400:raise HTTPException(502,f"A API da Shopee respondeu HTTP {status}. Confira as credenciais e a aprovação.")
+  return (data.get("data") or {}) if isinstance(data,dict) else {}
+ raise HTTPException(429,ultimo or "Limite de chamadas da Shopee. Aguarde e tente de novo.")
+def _gql_str(v):return json.dumps(str(v),ensure_ascii=False)
+def _shopee_produtos(cred,cfg,limite):
+ keyword=str(cfg.get("keyword") or "").strip();cat=int(cfg.get("category_id") or 0)
+ sort=int(cfg.get("sort_type") or 2);nodes=[];page=1;completo=False
+ while len(nodes)<limite and page<=10:
+  args=[f"page:{page}",f"limit:{min(50,limite-len(nodes))}",f"sortType:{sort}"]
+  if keyword:args.append(f"keyword:{_gql_str(keyword)}")
+  if cat:args.append(f"productCatId:{cat}")
+  q="{ productOfferV2("+",".join(args)+") { nodes { itemId shopId productName imageUrl priceMin priceMax "
+  q+="priceDiscountRate commissionRate sellerCommissionRate shopeeCommissionRate sales ratingStar shopName "
+  q+="productLink offerLink productCatIds } pageInfo { page limit hasNextPage } } }"
+  data=_shopee_graphql(cred,q);conn=data.get("productOfferV2") or {}
+  lote=conn.get("nodes") or [];nodes.extend(lote)
+  if not (conn.get("pageInfo") or {}).get("hasNextPage") or not lote:completo=True;break
+  page+=1;time.sleep(0.35)
+ return nodes[:limite],completo
+def _shopee_importar(s,tid,cred,cfg,limite=50):
+ nodes,completo=_shopee_produtos(cred,cfg,limite)
+ criados=atualizados=ignorados=0;vistos=set()
+ min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"))
+ min_d=_num(cfg.get("min_discount"));min_c=_num(cfg.get("min_commission"))
+ for n in nodes:
+  preco=_num(n.get("priceMin"));desconto=_num(n.get("priceDiscountRate"))
+  if desconto and desconto<=1:desconto*=100
+  comissao=_comissao_pct(n.get("commissionRate"))
+  link=str(n.get("offerLink") or n.get("productLink") or "")
+  if not n.get("productName") or preco<=0 or not link.startswith("http"):ignorados+=1;continue
+  if preco<min_p or (max_p and preco>max_p) or desconto<min_d or comissao<min_c:ignorados+=1;continue
+  antigo=round(preco/(1-desconto/100),2) if 0<desconto<100 else 0
+  ext=f"{n.get('shopId')}:{n.get('itemId')}";vistos.add(ext)
+  cats=n.get("productCatIds") or []
+  categoria=str(cfg.get("category_name") or "").strip() or (f"Shopee categoria {cats[0]}" if cats else "Shopee")
+  _,novo=_upsert_oferta_auto(s,tid,"Shopee",{
+   "title":str(n["productName"])[:240],"description":f"Loja {n.get('shopName') or 'Shopee'} · oferta oficial Shopee Affiliate",
+   "category":categoria[:100],"price":round(preco,2),"old_price":antigo,"image_url":str(n.get("imageUrl") or ""),
+   "affiliate_url":link,"commission_rate":comissao,"rating":round(_num(n.get("ratingStar")),1),
+   "sales_count":int(n.get("sales") or 0),"stock_status":"disponível","external_id":ext,"source":"Shopee API oficial"})
+  criados+=1 if novo else 0;atualizados+=0 if novo else 1
+ expiradas=0
+ if completo and not str(cfg.get("keyword") or "").strip():
+  # Sincronização completa sem busca: o que sumiu da API vira expirado.
+  for o in s.query(Offer).filter_by(tenant_id=tid,marketplace="Shopee",source="Shopee API oficial",active=1).all():
+   if o.external_id and o.external_id not in vistos:
+    o.stock_status="expirada/indisponível";o.active=0;expiradas+=1
+ return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":expiradas,"recebidos":len(nodes)}
+def _shopee_conversoes(s,tid,cred,dias=30):
+ fim=int(time.time());inicio=fim-dias*86400;scroll="";criados=atualizados=0
+ for _ in range(5):
+  q=("{ conversionReport(purchaseTimeStart:%d,purchaseTimeEnd:%d,limit:100,scrollId:%s) "
+     "{ nodes { checkoutId purchaseTime estimatedTotalCommission grossCommission cappedCommission "
+     "totalBrandCommission } pageInfo { scrollId hasNextPage } } }")%(inicio,fim,_gql_str(scroll))
+  data=_shopee_graphql(cred,q);conn=data.get("conversionReport") or {}
+  for n in conn.get("nodes") or []:
+   ext=str(n.get("checkoutId") or "")
+   if not ext:continue
+   valor=_num(n.get("estimatedTotalCommission") or n.get("grossCommission"))
+   novo=_upsert_financeiro_auto(s,tid,"Shopee",ext,
+    "Comissão Shopee (conversionReport oficial; valor estimado até validação da Shopee)",valor,"pendente")
+   criados+=1 if novo else 0;atualizados+=0 if novo else 1
+  info=conn.get("pageInfo") or {};scroll=str(info.get("scrollId") or "")
+  if not info.get("hasNextPage") or not scroll:break
+  time.sleep(0.35)
+ return {"criados":criados,"atualizados":atualizados}
+def _shopee_link(cred,url,sub_ids):
+ subs=[re.sub(r"[^A-Za-z0-9]","",str(x))[:50] for x in (sub_ids or []) if re.sub(r"[^A-Za-z0-9]","",str(x))][:5]
+ arg=f"originUrl:{_gql_str(url)}"+(f",subIds:{json.dumps(subs)}" if subs else "")
+ data=_shopee_graphql(cred,"mutation { generateShortLink(input:{"+arg+"}) { shortLink } }")
+ link=((data.get("generateShortLink") or {}).get("shortLink") or "")
+ if not link:raise HTTPException(502,"A Shopee não devolveu o link curto. Confira se o link é de produto Shopee válido.")
+ return link
+
+# ---------- AliExpress Affiliate API oficial ----------
+def _ali_assinatura(secret,params):
+ base="".join(f"{k}{params[k]}" for k in sorted(params))
+ return hashlib.md5(f"{secret}{base}{secret}".encode()).hexdigest().upper()
+def _ali_chamada(cred,method,extra):
+ app_key=str(cred.get("app_key") or "").strip();secret=str(cred.get("app_secret") or "").strip()
+ if not app_key or not secret:raise HTTPException(400,"Cadastre App Key e App Secret do AliExpress Open Platform antes de conectar.")
+ params={"app_key":app_key,"method":method,"format":"json","v":"2.0","sign_method":"md5",
+  "timestamp":datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S"),**extra}
+ params["sign"]=_ali_assinatura(secret,params)
+ try:status,data=_http_json("https://api-sg.aliexpress.com/sync","POST",_urlencode(params),
+  {"Content-Type":"application/x-www-form-urlencoded"})
+ except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a API do AliExpress agora: {e}")
+ if isinstance(data,dict) and data.get("error_response"):
+  erro=data["error_response"];raise HTTPException(502,
+   f"O AliExpress recusou a chamada: {erro.get('msg') or erro.get('code')}. Confira App Key/Secret e a permissão de afiliado.")
+ if status>=400:raise HTTPException(502,f"A API do AliExpress respondeu HTTP {status}.")
+ return data if isinstance(data,dict) else {}
+def _ali_produtos(cred,cfg,limite):
+ extra={"keywords":str(cfg.get("keyword") or "ofertas"),"page_no":"1","page_size":str(min(50,limite)),
+  "target_currency":"BRL","target_language":"PT","sort":"SALE_PRICE_ASC"}
+ if cred.get("tracking_id"):extra["tracking_id"]=str(cred["tracking_id"])
+ if cfg.get("category_id"):extra["category_ids"]=str(cfg["category_id"])
+ data=_ali_chamada(cred,"aliexpress.affiliate.product.query",extra)
+ resp=(data.get("aliexpress_affiliate_product_query_response") or {}).get("resp_result") or {}
+ result=resp.get("result") or {}
+ produtos=((result.get("products") or {}).get("product")) or []
+ return produtos if isinstance(produtos,list) else [produtos]
+def _ali_importar(s,tid,cred,cfg,limite=50):
+ produtos=_ali_produtos(cred,cfg,limite);criados=atualizados=ignorados=0
+ min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"));min_c=_num(cfg.get("min_commission"))
+ for n in produtos:
+  preco=_num(n.get("target_sale_price") or n.get("sale_price"))
+  comissao=_comissao_pct(n.get("commission_rate"))
+  link=str(n.get("promotion_link") or n.get("product_detail_url") or "")
+  if not n.get("product_title") or preco<=0 or not link.startswith("http"):ignorados+=1;continue
+  if preco<min_p or (max_p and preco>max_p) or comissao<min_c:ignorados+=1;continue
+  _,novo=_upsert_oferta_auto(s,tid,"AliExpress",{
+   "title":str(n["product_title"])[:240],"description":"Oferta oficial AliExpress Affiliate",
+   "category":str(n.get("first_level_category_name") or cfg.get("category_name") or "AliExpress")[:100],
+   "price":round(preco,2),"old_price":round(_num(n.get("target_original_price") or n.get("original_price")),2),
+   "image_url":str(n.get("product_main_image_url") or ""),"affiliate_url":link,"commission_rate":comissao,
+   "rating":round(_num(n.get("evaluate_rate")),1),"sales_count":int(_num(n.get("lastest_volume"))),
+   "stock_status":"disponível","external_id":str(n.get("product_id") or ""),"source":"AliExpress API oficial"})
+  criados+=1 if novo else 0;atualizados+=0 if novo else 1
+ return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":0,"recebidos":len(produtos)}
+def _ali_link(cred,url):
+ extra={"promotion_link_type":"0","source_values":url}
+ if cred.get("tracking_id"):extra["tracking_id"]=str(cred["tracking_id"])
+ data=_ali_chamada(cred,"aliexpress.affiliate.link.generate",extra)
+ resp=(data.get("aliexpress_affiliate_link_generate_response") or {}).get("resp_result") or {}
+ links=(((resp.get("result") or {}).get("promotion_links") or {}).get("promotion_link")) or []
+ if isinstance(links,dict):links=[links]
+ link=str((links[0] or {}).get("promotion_link") or "") if links else ""
+ if not link:raise HTTPException(502,"O AliExpress não devolveu o link de promoção. Confira o link e o Tracking ID.")
+ return link
+# ---------- Amazon Product Advertising API 5 ----------
+def _amazon_busca(cred,cfg,limite):
+ access=str(cred.get("access_key") or "").strip();secret=str(cred.get("secret_key") or "").strip()
+ tag=str(cred.get("partner_tag") or "").strip()
+ if not access or not secret or not tag:
+  raise HTTPException(400,"Cadastre Access Key, Secret Key e Partner Tag da PA-API antes de conectar.")
+ host="webservices.amazon.com.br";path="/paapi5/searchitems";region="us-east-1";service="ProductAdvertisingAPI"
+ body=json.dumps({"PartnerTag":tag,"PartnerType":"Associates","Marketplace":"www.amazon.com.br",
+  "Keywords":str(cfg.get("keyword") or "ofertas"),"ItemCount":min(10,limite),
+  "Resources":["Images.Primary.Large","ItemInfo.Title","Offers.Listings.Price",
+   "Offers.Listings.SavingBasis","Offers.Listings.Availability.Message"]},separators=(",",":"))
+ amz_date=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ");date_stamp=amz_date[:8]
+ headers={"content-encoding":"amz-1.0","content-type":"application/json; charset=utf-8","host":host,
+  "x-amz-date":amz_date,"x-amz-target":"com.amazon.paapi5.v1.ProductAdvertisingAPIv1.SearchItems"}
+ signed=";".join(sorted(headers));canon_headers="".join(f"{k}:{headers[k]}\n" for k in sorted(headers))
+ canon=f"POST\n{path}\n\n{canon_headers}\n{signed}\n{hashlib.sha256(body.encode()).hexdigest()}"
+ scope=f"{date_stamp}/{region}/{service}/aws4_request"
+ to_sign=f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canon.encode()).hexdigest()}"
+ def hm(key,msg):return hmac.new(key,msg.encode(),hashlib.sha256).digest()
+ k=hm(hm(hm(hm(("AWS4"+secret).encode(),date_stamp),region),service),"aws4_request")
+ assinatura=hmac.new(k,to_sign.encode(),hashlib.sha256).hexdigest()
+ headers["Authorization"]=(f"AWS4-HMAC-SHA256 Credential={access}/{scope}, "
+  f"SignedHeaders={signed}, Signature={assinatura}")
+ try:status,data=_http_json(f"https://{host}{path}","POST",body,headers)
+ except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a PA-API da Amazon agora: {e}")
+ if status>=400 or (isinstance(data,dict) and data.get("Errors")):
+  erros=(data.get("Errors") or [{}]) if isinstance(data,dict) else [{}]
+  raise HTTPException(502,"A Amazon recusou a chamada: "+
+   str(erros[0].get("Message") or f"HTTP {status}")[:300]+
+   " Confira credenciais, Partner Tag e elegibilidade da PA-API.")
+ return (((data.get("SearchResult") or {}).get("Items")) or []) if isinstance(data,dict) else []
+def _amazon_importar(s,tid,cred,cfg,limite=10):
+ itens=_amazon_busca(cred,cfg,limite);criados=atualizados=ignorados=0
+ min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"))
+ for n in itens:
+  titulo=(((n.get("ItemInfo") or {}).get("Title") or {}).get("DisplayValue") or "")
+  listings=((n.get("Offers") or {}).get("Listings")) or []
+  preco=_num(((listings[0].get("Price") or {}).get("Amount")) if listings else 0)
+  antigo=_num(((listings[0].get("SavingBasis") or {}).get("Amount")) if listings else 0)
+  imagem=((((n.get("Images") or {}).get("Primary") or {}).get("Large") or {}).get("URL") or "")
+  link=str(n.get("DetailPageURL") or "")
+  if not titulo or preco<=0 or not link.startswith("http"):ignorados+=1;continue
+  if preco<min_p or (max_p and preco>max_p):ignorados+=1;continue
+  _,novo=_upsert_oferta_auto(s,tid,"Amazon",{
+   "title":str(titulo)[:240],"description":"Oferta oficial Amazon Associados (PA-API)",
+   "category":str(cfg.get("category_name") or "Amazon")[:100],"price":round(preco,2),
+   "old_price":round(antigo,2) if antigo>preco else 0,"image_url":str(imagem),"affiliate_url":link,
+   "commission_rate":0,"rating":0,"sales_count":0,"stock_status":"disponível",
+   "external_id":str(n.get("ASIN") or ""),"source":"Amazon PA-API oficial"})
+  criados+=1 if novo else 0;atualizados+=0 if novo else 1
+ return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":0,"recebidos":len(itens),
+  "aviso":"A PA-API não informa comissão: ela fica em branco, sem inventar."}
+# ---------- Awin Publisher API ----------
+def _awin_chamada(cred,caminho):
+ pub=str(cred.get("publisher_id") or "").strip();token_api=str(cred.get("api_token") or cred.get("token") or "").strip()
+ if not pub or not token_api:raise HTTPException(400,"Cadastre Publisher ID e token da API Awin antes de conectar.")
+ try:status,data=_http_json(f"https://api.awin.com/accounts/{quote(pub,safe='')}{caminho}",
+  headers={"Authorization":f"Bearer {token_api}","Accept":"application/json"})
+ except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a API da Awin agora: {e}")
+ if status>=400:raise HTTPException(502,f"A Awin recusou a chamada (HTTP {status}). Confira Publisher ID e token.")
+ return data
+def _awin_sincronizar(s,tid,cred,dias=30):
+ programas=_awin_chamada(cred,"/programmes?relationship=joined")
+ fim=now();inicio=fim-timedelta(days=dias)
+ caminho=("/transactions/?startDate="+quote(inicio.strftime("%Y-%m-%dT00:00:00"),safe="")
+  +"&endDate="+quote(fim.strftime("%Y-%m-%dT23:59:59"),safe="")
+  +"&timezone=America%2FFortaleza&dateType=transaction")
+ transacoes=_awin_chamada(cred,caminho)
+ if isinstance(transacoes,dict):transacoes=transacoes.get("transactions") or []
+ criados=atualizados=0
+ for t in transacoes if isinstance(transacoes,list) else []:
+  ext=str(t.get("id") or t.get("transactionId") or "")
+  if not ext:continue
+  valor=_num((t.get("commissionAmount") or {}).get("amount"))
+  status_bruto=str(t.get("commissionStatus") or "").lower()
+  status="aprovada" if status_bruto in ("approved","paid") else ("cancelada" if status_bruto in ("declined","cancelled","canceled") else "pendente")
+  novo=_upsert_financeiro_auto(s,tid,"Awin",ext,
+   f"Comissão Awin oficial (anunciante {t.get('advertiserId') or ''})",valor,status,
+   str(t.get("productId") or ""))
+  criados+=1 if novo else 0;atualizados+=0 if novo else 1
+ return {"programas_aprovados":len(programas) if isinstance(programas,list) else 0,
+  "criados":criados,"atualizados":atualizados}
+# ---------- Hotmart API oficial ----------
+def _hotmart_token(cred):
+ cid=str(cred.get("client_id") or "").strip();csecret=str(cred.get("client_secret") or "").strip()
+ if not cid or not csecret:raise HTTPException(400,"Cadastre Client ID e Client Secret da Hotmart antes de conectar.")
+ basic=base64.b64encode(f"{cid}:{csecret}".encode()).decode()
+ try:status,data=_http_json("https://api-sec-vlc.hotmart.com/security/oauth/token","POST",
+  "grant_type=client_credentials",{"Authorization":f"Basic {basic}",
+  "Content-Type":"application/x-www-form-urlencoded"})
+ except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a Hotmart agora: {e}")
+ token_api=(data.get("access_token") or "") if isinstance(data,dict) else ""
+ if status>=400 or not token_api:
+  raise HTTPException(502,"A Hotmart recusou as credenciais. Confira Client ID/Secret na área de desenvolvedor.")
+ return token_api
+def _hotmart_sincronizar(s,tid,cred,dias=30):
+ token_api=_hotmart_token(cred);fim=int(time.time()*1000);inicio=fim-dias*86400000
+ url=(f"https://developers.hotmart.com/payments/api/v1/sales/history?start_date={inicio}"
+      f"&end_date={fim}&max_results=100")
+ try:status,data=_http_json(url,headers={"Authorization":f"Bearer {token_api}","Accept":"application/json"})
+ except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a Hotmart agora: {e}")
+ if status>=400:raise HTTPException(502,f"A Hotmart recusou o histórico de vendas (HTTP {status}).")
+ itens=(data.get("items") or []) if isinstance(data,dict) else []
+ criados=atualizados=0
+ for item in itens:
+  compra=item.get("purchase") or {};produto=(item.get("product") or {}).get("name") or ""
+  ext=str(compra.get("transaction") or "")
+  if not ext:continue
+  comissao=compra.get("commission") or {}
+  valor=_num(comissao.get("value") if isinstance(comissao,dict) else comissao)
+  bruto=str(compra.get("status") or "").upper()
+  status="aprovada" if bruto in ("APPROVED","COMPLETE","COMPLETED") else (
+   "cancelada" if bruto in ("CANCELED","CANCELLED","REFUNDED","CHARGEBACK") else "pendente")
+  novo=_upsert_financeiro_auto(s,tid,"Hotmart",ext,
+   "Comissão Hotmart oficial (histórico de vendas)",valor,status,str(produto))
+  criados+=1 if novo else 0;atualizados+=0 if novo else 1
+ return {"criados":criados,"atualizados":atualizados,"vendas_lidas":len(itens)}
+
+# ---------- Endpoints dos marketplaces automáticos ----------
+class CredAutoIn(BaseModel):campos:dict={}
+class ConfigAutoIn(BaseModel):
+ auto_sync:int=0;interval_minutes:int=30;keyword:str="";category_id:str="";category_name:str=""
+ min_price:float=0;max_price:float=0;min_discount:float=0;min_commission:float=0;limit:int=50;sort_type:int=2
+class LinkAutoIn(BaseModel):url:str=Field(max_length=2000);sub_ids:list[str]=[]
+class DivulgarMelhoresIn(BaseModel):channel:str="WhatsApp Business";quantity:int=3;scheduled_at:str=""
+def _auto_status(s,tid,marketplace):
+ info=AUTO_MARKETS[marketplace];cred,r=_credenciais(s,tid,marketplace)
+ cfg_row,cfg=_config_auto(s,tid,marketplace)
+ manual=not info["campos"]
+ tem_cred=bool(cred) and all(str(cred.get(c[0]) or "").strip() for c in info["campos"])
+ status=(r.status if r else "não conectado")
+ semaforo="amarelo" if manual else ("verde" if status=="conectado" else ("amarelo" if tem_cred else "vermelho"))
+ logs=s.query(SyncLog).filter_by(tenant_id=tid,marketplace=marketplace).order_by(SyncLog.id.desc()).limit(10).all()
+ return {"marketplace":marketplace,**info,"manual":manual,"credenciais_salvas":tem_cred,
+  "status":("manual honesto — sem API pública de afiliado" if manual else status),"semaforo":semaforo,
+  "ultimo_erro":r.last_error if r else "","ultimo_teste":r.last_test_at.isoformat() if r and r.last_test_at else None,
+  "auto_sync":bool(cfg_row.auto_sync),"interval_minutes":cfg_row.interval_minutes or 30,
+  "config":{k:cfg.get(k,"") for k in ("keyword","category_id","category_name","min_price","max_price",
+   "min_discount","min_commission","limit","sort_type")},
+  "ultima_sincronizacao":cfg_row.last_sync_at.isoformat() if cfg_row.last_sync_at else None,
+  "proxima_sincronizacao":cfg_row.next_sync_at.isoformat() if cfg_row.next_sync_at else None,
+  "ultimo_status_sync":cfg_row.last_status,
+  "historico":[{"quando":x.created_at.isoformat() if x.created_at else None,"tipo":x.kind,
+   "status":x.status,"detalhe":x.detail,"criados":x.created,"atualizados":x.updated,
+   "ignorados":x.ignored,"expiradas":x.expired} for x in logs]}
+@app.get("/api/marketplaces-auto")
+def marketplaces_auto(authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  items=[_auto_status(s,tid,m) for m in AUTO_MARKETS];s.commit()
+  return {"items":items,"aviso":"Automático só com credencial oficial aprovada. "
+   "Mercado Livre e Magalu são manuais honestos: sem API pública de afiliado, nada é simulado. "
+   "No servidor gratuito que dorme, a sincronização de 30 min roda ao acordar; sempre ligado exige plano pago."}
+@app.put("/api/marketplaces-auto/{marketplace}/credenciais")
+def auto_credenciais(marketplace:str,b:CredAutoIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ info=AUTO_MARKETS[marketplace]
+ if not info["campos"]:raise HTTPException(400,f"{marketplace} é manual honesto: não tem API pública de afiliado nem credencial para guardar.")
+ with Session() as s:
+  atuais,_=_credenciais(s,tid,marketplace)
+  for campo,_rotulo in info["campos"]:
+   valor=str(b.campos.get(campo) or "").strip()
+   if valor:atuais[campo]=valor
+  faltando=[rotulo for campo,rotulo in info["campos"] if not str(atuais.get(campo) or "").strip()]
+  if faltando:raise HTTPException(400,"Faltou preencher: "+", ".join(faltando)+".")
+  r=s.query(Integration).filter_by(tenant_id=tid,marketplace=marketplace).first() or Integration(tenant_id=tid,marketplace=marketplace)
+  r.credentials_enc=FERNET.encrypt(json.dumps(atuais).encode()).decode()
+  r.status="credenciais salvas — aguardando teste oficial";r.last_error="";s.add(r)
+  _audit(s,p,"credenciais marketplace automático",marketplace);s.commit()
+  return {"ok":True,"status":r.status,"semaforo":"amarelo",
+   "aviso":"Credenciais cifradas só no servidor. Toque em Testar conexão para validar na API oficial."}
+@app.put("/api/marketplaces-auto/{marketplace}/config")
+def auto_config(marketplace:str,b:ConfigAutoIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ with Session() as s:
+  row,cfg=_config_auto(s,tid,marketplace)
+  cfg.update({"keyword":b.keyword[:120],"category_id":b.category_id[:40],"category_name":b.category_name[:100],
+   "min_price":max(0,b.min_price),"max_price":max(0,b.max_price),"min_discount":max(0,min(100,b.min_discount)),
+   "min_commission":max(0,min(100,b.min_commission)),"limit":max(1,min(200,b.limit)),"sort_type":b.sort_type})
+  row.config=json.dumps(cfg);row.auto_sync=1 if b.auto_sync else 0
+  row.interval_minutes=max(30,min(1440,b.interval_minutes))
+  if row.auto_sync and not row.next_sync_at:row.next_sync_at=now()+timedelta(minutes=row.interval_minutes)
+  s.add(row);_audit(s,p,"config marketplace automático",marketplace);s.commit()
+  return {"ok":True,"auto_sync":bool(row.auto_sync),"interval_minutes":row.interval_minutes,
+   "aviso":"Sincronização automática a cada "+str(row.interval_minutes)+" min no servidor (plano gratuito dorme e roda ao acordar)."}
+def _testar_auto(s,tid,marketplace):
+ cred,r=_credenciais(s,tid,marketplace)
+ if marketplace=="Shopee":
+  _shopee_produtos(cred,{"keyword":"teste"},1);detalhe="productOfferV2 respondeu na API oficial GraphQL da Shopee."
+ elif marketplace=="AliExpress":
+  _ali_produtos(cred,{"keyword":"teste"},1);detalhe="aliexpress.affiliate.product.query respondeu na API oficial."
+ elif marketplace=="Amazon":
+  _amazon_busca(cred,{"keyword":"teste"},1);detalhe="SearchItems da PA-API respondeu com sua Partner Tag."
+ elif marketplace=="Awin":
+  programas=_awin_chamada(cred,"/programmes?relationship=joined")
+  detalhe=f"API Awin respondeu: {len(programas) if isinstance(programas,list) else 0} programa(s) aprovado(s)."
+ elif marketplace=="Hotmart":
+  _hotmart_token(cred);detalhe="OAuth da Hotmart aceitou Client ID/Secret."
+ else:raise HTTPException(400,f"{marketplace} é manual honesto: sem API pública de afiliado para testar.")
+ if r:r.status="conectado";r.last_test_at=now();r.last_error="";s.add(r)
+ _log_sync(s,tid,marketplace,"teste de conexão","ok",detalhe)
+ return detalhe
+@app.post("/api/marketplaces-auto/{marketplace}/testar")
+def auto_testar(marketplace:str,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ with Session() as s:
+  try:detalhe=_testar_auto(s,tid,marketplace)
+  except HTTPException as e:
+   cred,r=_credenciais(s,tid,marketplace)
+   if r:r.status="erro na validação oficial";r.last_test_at=now();r.last_error=str(e.detail)[:500];s.add(r)
+   _log_sync(s,tid,marketplace,"teste de conexão","erro",str(e.detail));s.commit();raise
+  _audit(s,p,"teste marketplace automático",marketplace);s.commit()
+  return {"ok":True,"semaforo":"verde","status":"conectado","mensagem":"✅ Conectado de verdade. "+detalhe}
+def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
+ cred,r=_credenciais(s,tid,marketplace);row,cfg=_config_auto(s,tid,marketplace)
+ limite=max(1,min(200,int(cfg.get("limit") or 50)))
+ if marketplace=="Shopee":
+  out=_shopee_importar(s,tid,cred,cfg,limite)
+  conv=_shopee_conversoes(s,tid,cred)
+  out["conversoes"]=conv
+ elif marketplace=="AliExpress":out=_ali_importar(s,tid,cred,cfg,limite)
+ elif marketplace=="Amazon":out=_amazon_importar(s,tid,cred,cfg,min(10,limite))
+ elif marketplace=="Awin":
+  out=_awin_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
+ elif marketplace=="Hotmart":
+  out=_hotmart_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
+ else:raise HTTPException(400,f"{marketplace} é manual honesto: cole o link oficial em Minhas ofertas.")
+ if r:r.status="conectado";r.last_test_at=now();r.last_error="";s.add(r)
+ row.last_sync_at=now();row.last_status="ok"
+ row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)
+ _log_sync(s,tid,marketplace,kind,"ok",json.dumps(out,ensure_ascii=False)[:900],
+  out.get("criados",0),out.get("atualizados",0),out.get("ignorados",0),out.get("expiradas",0))
+ return out
+@app.post("/api/marketplaces-auto/{marketplace}/sincronizar")
+def auto_sincronizar(marketplace:str,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ with Session() as s:
+  try:out=_sincronizar_auto(s,tid,marketplace,"sincronização manual")
+  except HTTPException as e:
+   row,cfg=_config_auto(s,tid,marketplace);row.last_status="erro";row.last_sync_at=now();s.add(row)
+   _log_sync(s,tid,marketplace,"sincronização manual","erro",str(e.detail));s.commit();raise
+  _audit(s,p,"sincronizar marketplace",marketplace);s.commit()
+  return {"ok":True,"semaforo":"verde",**out,
+   "aviso":"Dados vindos da API oficial. Comissão pendente só vira aprovada após validação do parceiro."}
+@app.post("/api/marketplaces-auto/{marketplace}/link")
+def auto_link(marketplace:str,b:LinkAutoIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in ("Shopee","AliExpress"):
+  raise HTTPException(400,"Geração automática de link está disponível na Shopee e no AliExpress. "
+   "Nos demais, use o link oficial do painel do programa.")
+ if not b.url.startswith(("https://","http://")):raise HTTPException(400,"Cole o link do produto.")
+ with Session() as s:
+  cred,r=_credenciais(s,tid,marketplace)
+  link=_shopee_link(cred,b.url.strip(),b.sub_ids) if marketplace=="Shopee" else _ali_link(cred,b.url.strip())
+  _audit(s,p,"gerar link afiliado",marketplace);s.commit()
+  return {"ok":True,"link":link,"aviso":"Link de afiliado gerado pela API oficial. Identifique como publicidade/link de afiliado ao divulgar."}
+@app.get("/api/marketplaces-auto/{marketplace}/resumo")
+def auto_resumo(marketplace:str,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ with Session() as s:
+  ofertas=s.query(Offer).filter_by(tenant_id=tid,marketplace=marketplace).all()
+  fin=[x for x in _finance_rows(s,tid) if x.marketplace==marketplace and x.kind=="comissao"]
+  def soma(status):return round(sum(x.amount for x in fin if x.status==status),2)
+  melhores=sorted([o for o in ofertas if o.active],key=lambda o:(-(o.commission_rate or 0),
+   -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))[:10]
+  return {"marketplace":marketplace,"ofertas_ativas":sum(1 for o in ofertas if o.active),
+   "ofertas_expiradas":sum(1 for o in ofertas if not o.active or "expirada" in (o.stock_status or "")),
+   "cliques":s.query(Click).filter_by(tenant_id=tid).count(),
+   "comissoes_pendentes":soma("pendente"),"comissoes_aprovadas":soma("aprovada"),
+   "comissoes_recebidas":soma("recebida"),"comissoes_canceladas":soma("cancelada"),
+   "conversoes_registradas":len(fin),
+   "melhores_ofertas":[offer_dict(o,s.query(Click).filter_by(offer_id=o.id).count()) for o in melhores],
+   "aviso":"Pendente é estimativa do parceiro até a validação. Clique não é venda."}
+@app.post("/api/marketplaces-auto/{marketplace}/divulgar-melhores")
+def auto_divulgar_melhores(marketplace:str,b:DivulgarMelhoresIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
+ if b.channel not in SOCIALS:raise HTTPException(400,"Canal inválido")
+ with Session() as s:
+  ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,marketplace=marketplace,active=1).all()
+   if (o.stock_status or "disponível")!="expirada/indisponível"]
+  ofertas.sort(key=lambda o:(-(o.commission_rate or 0),
+   -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))
+  when=None
+  if b.scheduled_at:
+   try:when=datetime.fromisoformat(b.scheduled_at.replace("Z","+00:00"))
+   except Exception:raise HTTPException(400,"Data de agendamento inválida")
+   if when.tzinfo is None:when=when.replace(tzinfo=timezone.utc)
+  social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=b.channel).first()
+  criadas=0
+  for o in ofertas[:max(1,min(20,b.quantity))]:
+   content=_offer_text(o,b.channel)
+   dedupe=hashlib.sha256(f"auto|{tid}|{o.id}|{b.channel}|{now().date()}".encode()).hexdigest()
+   if s.query(Publication).filter_by(dedupe_key=dedupe).first():continue
+   status="agendada" if when and social and social.status=="conectado" else "aguardando aprovação"
+   s.add(Publication(tenant_id=tid,offer_id=o.id,channel=b.channel,title=o.title,content=content,
+    media_url=o.image_url,status=status,scheduled_at=when,dedupe_key=dedupe,
+    campaign=f"{marketplace} automático"));criadas+=1
+  _audit(s,p,"divulgar melhores",marketplace);s.commit()
+  return {"ok":True,"criadas":criadas,
+   "aviso":"Textos gerados com dados reais e identificação de link de afiliado. "
+   "Publicação automática só com rede social oficial conectada; senão fica aguardando aprovação/manual assistida."}
+_sync_em_andamento=set()
+def _rodar_sync_agendado(tid,marketplace):
+ chave=(tid,marketplace)
+ if chave in _sync_em_andamento:return
+ _sync_em_andamento.add(chave)
+ try:
+  with Session() as s:
+   try:_sincronizar_auto(s,tid,marketplace,"sincronização automática 30 min")
+   except Exception as e:
+    row,cfg=_config_auto(s,tid,marketplace);row.last_status="erro";row.last_sync_at=now()
+    row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)
+    _log_sync(s,tid,marketplace,"sincronização automática 30 min","erro",
+     str(getattr(e,"detail",e))[:900])
+   s.commit()
+ finally:_sync_em_andamento.discard(chave)
+
 def _scheduler():
  while True:
   time.sleep(60)
@@ -2148,6 +2738,11 @@ def _scheduler():
     for cfg in s.query(Automation).filter_by(enabled=1,paused=0).all():
      hhmm=datetime.now(ZoneInfo("America/Fortaleza")).strftime("%H:%M")
      if hhmm in _json_list(cfg.times):_run_autopilot(s,cfg.tenant_id)
+    for cfg_auto in s.query(MarketplaceConfig).filter_by(auto_sync=1).all():
+     if not cfg_auto.next_sync_at or _aware(cfg_auto.next_sync_at)<=now():
+      threading.Thread(target=_rodar_sync_agendado,args=(cfg_auto.tenant_id,cfg_auto.marketplace),daemon=True).start()
+    for oferta_vencida in s.query(Offer).filter(Offer.active==1,Offer.valid_until.isnot(None),Offer.valid_until<=now()).all():
+     oferta_vencida.active=0;oferta_vencida.stock_status="expirada/indisponível"
     due=s.query(Publication).filter(Publication.status.in_(["agendada","aguardando conexão"]),Publication.scheduled_at<=now()).all()
     for r in due:
      social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()

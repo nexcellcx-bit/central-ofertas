@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.2.6 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.3.0 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -95,3 +95,24 @@ de quem pediu; erro/bug é reparo automático sem autorização, com aviso ao
 administrador; mudança de formulário/programação/coisa diferente aguarda
 autorização do administrador Renilson, que vê e responde as conversas em
 **💬 Conversas dos vendedores**.
+
+## Marketplaces automáticos oficiais 2.3.0
+Menu **🛒 Marketplaces automáticos**: Shopee Affiliate Open API (GraphQL
+assinado SHA-256: productOfferV2, generateShortLink, conversionReport),
+AliExpress Affiliate API, Amazon PA-API 5, Awin Publisher API e Hotmart
+API (OAuth), cada um com as credenciais oficiais do próprio afiliado
+guardadas cifradas (Fernet) só no servidor e nunca devolvidas ao
+navegador. Teste de conexão real, importação de produtos/comissões,
+filtros (palavra-chave, categoria, preço, desconto, comissão),
+duplicados atualizados sem duplicar, ofertas que somem da Shopee em
+sincronização completa marcadas expiradas, seleção/divulgação das
+melhores ofertas com texto de IA e identificação de link de afiliado,
+agendamento nas redes já existentes, dashboard de comissões
+pendentes/aprovadas/recebidas/canceladas, histórico de sincronização e
+erros, e sincronização automática a cada 30 minutos no servidor
+(plano gratuito dorme e roda ao acordar; sempre ligado exige produção
+paga). Mercado Livre e Magazine Luiza são **manuais honestos**: não têm
+API pública de afiliado, então o link oficial é gerado no app/painel e
+colado/importado na Central — nada de conexão, venda ou comissão
+simulada. Sem aprovação/credencial oficial, status amarelo/vermelho
+com a solução escrita.

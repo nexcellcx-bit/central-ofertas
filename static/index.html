@@ -118,7 +118,7 @@ let token=sessionStorage.getItem('central_token')||'', me=null, tela='painel', h
 localStorage.removeItem('token'); /* sessão antiga não pula o login: igual DJ, só a sessão da aba vale */
 const MENU=[['painel','🏠 Painel'],['comecar','🚀 Começar a ganhar dinheiro'],['produtos','🔎 Buscar ofertas'],
 ['ofertas','🏷️ Minhas ofertas'],['divulgar','📣 Criar divulgação'],['vitrine','🛍️ Minha vitrine'],
-['integracoes','🔌 Marketplaces'],['redes','📱 Redes sociais'],['ia','🤖 Inteligência artificial'],
+['integracoes','🔌 Marketplaces'],['marketauto','🛒 Marketplaces automáticos'],['redes','📱 Redes sociais'],['ia','🤖 Inteligência artificial'],
 ['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Piloto automático'],['campanhas','📣 Campanhas'],
 ['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios e análise'],['plano','💳 Meu plano'],
 ['ajuda','🎓 Central de ajuda'],['admin','🛠️ Painel administrativo'],
@@ -171,7 +171,7 @@ function go(t,opt={}){if(t!==tela&&!opt.voltar)historico.push(tela);tela=t;$('si
  document.querySelectorAll('#menu button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  $('title').textContent=(MENU.find(m=>m[0]===t)||[])[1]?.replace(/^\S+\s/,'')||t;
  ({painel:vPainel,comecar:vComecar,produtos:vProdutos,ofertas:vOfertas,divulgar:vDivulgar,vitrine:vVitrine,
-   integracoes:vIntegracoes,redes:vRedes,ia:vIA,agendamentos:vAgendamentos,piloto:vPiloto,campanhas:vCampanhas,
+   integracoes:vIntegracoes,marketauto:vMarketAuto,redes:vRedes,ia:vIA,agendamentos:vAgendamentos,piloto:vPiloto,campanhas:vCampanhas,
    financeiro:vFinanceiro,analise:vAnalise,plano:vPlano,ajuda:vAjuda,admin:vAdmin,
    solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
 async function refresh(){try{await boot();toast('Atualizado.')}catch(e){toast(e.message)}}
@@ -488,6 +488,76 @@ async function salvarPerfil(){try{await api('/api/perfil-afiliado',{method:'PUT'
  display_name:$('pf_nome').value,niche:$('pf_nicho').value,categories:$('pf_cats').value.split(',').map(x=>x.trim()).filter(Boolean),
  bio:$('pf_bio').value,logo_url:$('pf_logo').value,banner_url:$('pf_banner').value})});
  await api('/api/onboarding',{method:'PUT',body:JSON.stringify({step:2,done:[1,4],data:{}})});toast('Perfil salvo ✅');vComecar()}catch(e){toast(e.message)}}
+async function vMarketAuto(){let d={items:[]};try{d=await api('/api/marketplaces-auto')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🛒 Marketplaces automáticos oficiais</h2>
+ <p>Shopee, AliExpress, Amazon, Awin e Hotmart conectam pela API oficial com as <b>suas</b> credenciais de afiliado, guardadas cifradas só no servidor. Importa produtos/comissões, gera link, sincroniza a cada 30 minutos e registra erros — sem simular nada.</p>
+ <p><small>${esc(d.aviso||'')}</small></p></div>
+ ${d.items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.marketplace)} ${statusBadge(r.semaforo)}</h3>
+ <p><span class="badge">${esc(r.status)}</span><br><small><b>${esc(r.api)}</b><br>${r.capacidades.map(esc).join(' · ')}<br>${esc(r.permissao)}</small></p>
+ ${r.ultimo_erro?`<p style="color:#b91c1c"><small>Último erro: ${esc(r.ultimo_erro)}</small></p>`:''}
+ <div class="bar"><a href="${esc(r.portal)}" target="_blank" rel="noopener"><button class="navy">Abrir portal oficial de afiliados</button></a>
+ ${r.manual?`<button onclick="go('ofertas')">🏷️ Colar link oficial em Minhas ofertas</button>`:''}</div>
+ ${r.manual?'':`
+ ${r.campos.map(c=>`<label>${esc(c[1])} (cole só aqui dentro)</label><div class="eye"><input id="ma_${i}_${c[0]}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado — cole só para trocar':esc(c[1])}"><button type="button" onclick="toggleEyeId('ma_${i}_${c[0]}')">👁️</button></div>`).join('')}
+ <div class="bar"><button onclick="salvarCredAuto(${i},'${esc(r.marketplace)}',${JSON.stringify(r.campos.map(c=>c[0]))})">💾 Salvar credenciais cifradas</button>
+ <button class="sec" onclick="testarAuto('${esc(r.marketplace)}')">🔌 Testar conexão real</button>
+ <button class="ok" onclick="sincronizarAuto('${esc(r.marketplace)}')">⟳ Importar / sincronizar agora</button></div>
+ <h4>Automação e filtros</h4>
+ <label><input type="checkbox" id="ma_sync_${i}" ${r.auto_sync?'checked':''} style="width:auto"> Sincronizar automaticamente a cada 30 minutos no servidor</label>
+ <div class="f2"><div><label>Palavra-chave de busca</label><input id="ma_kw_${i}" value="${esc(r.config.keyword||'')}" placeholder="ex.: fone bluetooth"></div>
+ <div><label>Código da categoria (Shopee/AliExpress, opcional)</label><input id="ma_catid_${i}" value="${esc(r.config.category_id||'')}"></div>
+ <div><label>Nome da categoria na vitrine</label><input id="ma_cat_${i}" value="${esc(r.config.category_name||'')}"></div>
+ <div><label>Quantidade por sincronização</label><input id="ma_limit_${i}" type="number" value="${r.config.limit||50}"></div>
+ <div><label>Preço mínimo</label><input id="ma_minp_${i}" value="${r.config.min_price||''}"></div>
+ <div><label>Preço máximo</label><input id="ma_maxp_${i}" value="${r.config.max_price||''}"></div>
+ <div><label>Desconto mínimo %</label><input id="ma_mind_${i}" value="${r.config.min_discount||''}"></div>
+ <div><label>Comissão mínima %</label><input id="ma_minc_${i}" value="${r.config.min_commission||''}"></div></div>
+ <button class="navy" onclick="salvarConfigAuto(${i},'${esc(r.marketplace)}')">Salvar automação e filtros</button>
+ <p><small>Última sincronização: ${r.ultima_sincronizacao?new Date(r.ultima_sincronizacao).toLocaleString('pt-BR'):'nunca'} · status: ${esc(r.ultimo_status_sync||'')} · próxima: ${r.proxima_sincronizacao?new Date(r.proxima_sincronizacao).toLocaleString('pt-BR'):'—'}</small></p>
+ ${['Shopee','AliExpress'].includes(r.marketplace)?`<h4>🔗 Gerar link de afiliado</h4>
+ <label>Link do produto</label><input id="ma_link_${i}" placeholder="Cole o link do produto">
+ <label>Sub IDs (separados por vírgula, opcional)</label><input id="ma_sub_${i}" placeholder="instagram, ofertas">
+ <div class="bar"><button onclick="gerarLinkAuto(${i},'${esc(r.marketplace)}')">Gerar link oficial</button></div>
+ <div id="ma_link_out_${i}"></div>`:''}
+ <h4>📣 Divulgar melhores ofertas</h4>
+ <div class="f2"><div><label>Canal</label><select id="ma_canal_${i}">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select></div>
+ <div><label>Quantidade</label><input id="ma_qtd_${i}" type="number" value="3"></div>
+ <div><label>Agendar para (opcional)</label><input id="ma_quando_${i}" type="datetime-local"></div></div>
+ <button class="sec" onclick="divulgarMelhoresAuto(${i},'${esc(r.marketplace)}')">Criar divulgações com IA (texto editável)</button>
+ <div id="ma_resumo_${i}"></div>
+ <button class="sec sm" onclick="resumoAuto(${i},'${esc(r.marketplace)}')">📊 Ver resumo e melhores ofertas</button>
+ ${r.historico&&r.historico.length?`<h4>Histórico de sincronização</h4>${r.historico.map(h=>`<p><small>${h.quando?new Date(h.quando).toLocaleString('pt-BR'):''} · ${esc(h.tipo)} · <b>${esc(h.status)}</b> · criados ${h.criados} · atualizados ${h.atualizados} · ignorados ${h.ignorados} · expiradas ${h.expiradas}<br>${esc((h.detalhe||'').slice(0,220))}</small></p>`).join('')}`:''}
+ `}</div>`).join('')}`}
+async function salvarCredAuto(i,m,campos){const body={campos:{}};campos.forEach(c=>body.campos[c]=$('ma_'+i+'_'+c).value.trim());
+ try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/credenciais',{method:'PUT',body:JSON.stringify(body)});
+ toast('✅ '+d.status);vMarketAuto()}catch(e){toast(e.message)}}
+async function testarAuto(m){toast('Testando na API oficial…');try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});
+ alert(d.mensagem);vMarketAuto()}catch(e){alert(e.message);vMarketAuto()}}
+async function sincronizarAuto(m){toast('Sincronizando com a API oficial…');try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/sincronizar',{method:'POST',body:'{}'});
+ alert(`Sincronizado ✅ Criados: ${d.criados||0} · Atualizados: ${d.atualizados||0} · Ignorados: ${d.ignorados||0} · Expiradas: ${d.expiradas||0}\n${d.aviso||''}`);vMarketAuto()}catch(e){alert(e.message);vMarketAuto()}}
+async function salvarConfigAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/config',{method:'PUT',body:JSON.stringify({
+ auto_sync:$('ma_sync_'+i).checked?1:0,interval_minutes:30,keyword:$('ma_kw_'+i).value,category_id:$('ma_catid_'+i).value,
+ category_name:$('ma_cat_'+i).value,limit:Number($('ma_limit_'+i).value||50),min_price:dinheiro($('ma_minp_'+i).value),
+ max_price:dinheiro($('ma_maxp_'+i).value),min_discount:dinheiro($('ma_mind_'+i).value),min_commission:dinheiro($('ma_minc_'+i).value)})});
+ toast('✅ '+d.aviso)}catch(e){toast(e.message)}}
+async function gerarLinkAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/link',{method:'POST',body:JSON.stringify({
+ url:$('ma_link_'+i).value.trim(),sub_ids:$('ma_sub_'+i).value.split(',').map(x=>x.trim()).filter(Boolean)})});
+ $('ma_link_out_'+i).innerHTML=`<label>Seu link de afiliado</label><input readonly value="${esc(d.link)}" onclick="this.select()">
+ <button class="sec sm" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(d.link)}');toast('Link copiado.')">📋 Copiar</button><p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
+async function divulgarMelhoresAuto(i,m){try{const q=$('ma_quando_'+i).value;
+ const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/divulgar-melhores',{method:'POST',body:JSON.stringify({
+ channel:$('ma_canal_'+i).value,quantity:Number($('ma_qtd_'+i).value||3),scheduled_at:q?new Date(q).toISOString():''})});
+ alert(d.criadas+' divulgação(ões) criada(s). '+d.aviso);go('agendamentos')}catch(e){toast(e.message)}}
+async function resumoAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/resumo');
+ $('ma_resumo_'+i).innerHTML=`<div class="kpis">
+ <div class="kpi"><span>Ofertas ativas</span><b>${num(d.ofertas_ativas)}</b></div>
+ <div class="kpi"><span>Expiradas</span><b>${num(d.ofertas_expiradas)}</b></div>
+ <div class="kpi"><span>⏳ Pendentes</span><b>${brl(d.comissoes_pendentes)}</b></div>
+ <div class="kpi"><span>✅ Aprovadas</span><b>${brl(d.comissoes_aprovadas)}</b></div>
+ <div class="kpi"><span>💰 Recebidas</span><b>${brl(d.comissoes_recebidas)}</b></div>
+ <div class="kpi"><span>❌ Canceladas</span><b>${brl(d.comissoes_canceladas)}</b></div></div>
+ ${d.melhores_ofertas.map(o=>`<p><small>⭐ ${esc(o.title)} — ${brl(o.price)}${o.commission_rate?' · comissão '+o.commission_rate+'%':''}</small></p>`).join('')}
+ <p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
 async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
  <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>
