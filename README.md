@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.3.3 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.4.0 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -138,3 +138,14 @@ Logomarca **Ideia Shop** enviada pelo Renilson inserida na tela de login,
 no menu lateral, no topo do painel e na vitrine pública, servida em
 `/logo-ideia-shop.jpg` (também favicon). Página oficial e cartão da pasta
 IDEIA Sistemas exibem a mesma logomarca.
+
+
+## Divulgar todos de uma vez 2.4.0
+Botão **🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR** no topo de Criar divulgação
+(atalho 🚀 Divulgar TODOS no painel): gera o texto de anúncio de todos os
+produtos ativos (dados reais + hashtags + identificação de link de afiliado)
+e agenda em fila no canal escolhido, um a cada 15 min–3 h, começando agora
+ou no horário marcado. Produto já na fila do mesmo canal não duplica;
+excedente do limite de publicações/dia do plano vai para os dias seguintes.
+Status honesto: agendada só com rede oficial conectada; senão aguardando
+aprovação para compartilhar manualmente em Agendamentos.

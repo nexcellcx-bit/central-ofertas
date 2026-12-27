@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.3.3'
+ assert c.get('/health').json()['versao']=='2.4.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.3'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -437,3 +437,35 @@ def test_logomarca_ideia_shop():
  assert r.content[:2]==b'\xff\xd8' and len(r.content)>20000
  html=c.get('/').text
  assert html.count('/logo-ideia-shop.jpg')>=4 and 'Ideia Shop' in html
+
+def test_divulgar_todos_uma_vez():
+ # cenario da captura: varios produtos ML, um toque gera todos em fila
+ r=c.post('/api/cadastro',json={'nome':'M','empresa':'Loja M','email':'m@m.com',
+  'whatsapp':'(99) 95555-5555','senha':'senha123','repita_senha':'senha123','desejo':'divulgar todos'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ for i,(nome,preco) in enumerate([('Sanduicheira',58.19),('Kit Caipirinha',71.01),
+  ('Perfume',94.99),('Brinox Panelas',289.99)]):
+  assert c.post('/api/ofertas',headers=h,json={'title':nome,'price':preco,
+   'marketplace':'Mercado Livre','commission_rate':12-i,
+   'affiliate_url':f'https://meli.la/produto{i}'}).status_code==201
+ d=c.post('/api/publicacoes/divulgar-todos',headers=h,
+  json={'channel':'Instagram','interval_minutes':60,
+        'scheduled_at':'2026-12-28T12:00:00+00:00'})
+ assert d.status_code==201,d.text
+ j=d.json();assert j['criadas']==4 and j['total_produtos']==4 and j['ja_na_fila']==0
+ assert j['status']=='aguardando aprovação' and j['rede_conectada'] is False
+ horarios=[x['scheduled_at'] for x in j['items']]
+ assert horarios==sorted(horarios) and len(set(horarios))==4
+ assert all('Link de afiliado' in x['content'] and '#ofertas' in x['content'] for x in j['items'])
+ # tocar de novo nao duplica a fila
+ j2=c.post('/api/publicacoes/divulgar-todos',headers=h,
+  json={'channel':'Instagram','interval_minutes':60}).json()
+ assert j2['criadas']==0 and j2['ja_na_fila']==4
+ assert len(c.get('/api/publicacoes',headers=h).json()['items'])==4
+ # outro canal gera fila propria; canal invalido recusado
+ assert c.post('/api/publicacoes/divulgar-todos',headers=h,
+  json={'channel':'Facebook','interval_minutes':30}).json()['criadas']==4
+ assert c.post('/api/publicacoes/divulgar-todos',headers=h,
+  json={'channel':'RedeX'}).status_code==400
+ html=c.get('/').text
+ assert 'Divulgar TODOS de uma vez' in html and 'GERAR ANÚNCIOS DE TODOS E AGENDAR' in html

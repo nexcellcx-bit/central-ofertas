@@ -86,7 +86,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.3.3</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -105,7 +105,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.3.3</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -489,7 +489,7 @@ async function vPainel(){let d={},on={};try{d=await api('/api/dashboard');on=awa
  ['🏷️ Anúncios ativos',num(d.anuncios_ativos)],['🗓️ Publicações agendadas',num(d.publicacoes_agendadas)],
  ['📈 Taxa de conversão',d.taxa_conversao==null?'sem dados':d.taxa_conversao+'%']].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
  <div class="card"><h3 style="margin-top:0">Ações rápidas</h3><div class="bar">
- ${[['divulgar','📣 Criar divulgação'],['produtos','🔎 Buscar ofertas'],['integracoes','🔌 Conectar marketplaces'],['redes','📱 Redes sociais'],
+ ${[['divulgar','🚀 Divulgar TODOS'],['produtos','🔎 Buscar ofertas'],['integracoes','🔌 Conectar marketplaces'],['redes','📱 Redes sociais'],
  ['ia','🤖 Inteligência artificial'],['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Automação'],['vitrine','🛍️ Minha vitrine'],
  ['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios'],['config','⚙️ Configurações'],['ajuda','🎓 Central de ajuda']]
  .map(x=>`<button class="navy" onclick="go('${x[0]}')">${x[1]}</button>`).join('')}</div>
@@ -650,7 +650,14 @@ function divulgarProduto(id){produtoSelecionado=id;go('divulgar')}
 function agendarProduto(id){produtoSelecionado=id;go('agendamentos')}
 function iaProduto(id){produtoSelecionado=id;go('ia')}
 async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
- $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📣 Criar divulgação</h2>
+ $('view').innerHTML=`<div class="card" style="border:2px solid #f97316"><h2 style="margin-top:0">🚀 Divulgar TODOS de uma vez</h2>
+ <p>Gera o anúncio de <b>todos os ${ofs.length} produto(s)</b> da vitrine e agenda em fila, um atrás do outro. Produto que já está na fila não duplica.</p>
+ <label>Canal de todos</label><select id="todos_channel">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select>
+ <label>Um anúncio a cada</label><select id="todos_intervalo"><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60" selected>1 hora</option><option value="120">2 horas</option><option value="180">3 horas</option></select>
+ <label>Começar em (vazio = agora)</label><input id="todos_when" type="datetime-local">
+ <button onclick="divulgarTodos()" style="font-size:18px;padding:16px 22px;width:100%">🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR</button>
+ <div id="todos_result"></div></div>
+ <div class="card"><h2 style="margin-top:0">📣 Criar divulgação de um produto</h2>
  <label>Produto</label><select id="pub_offer">${ofs.map(o=>`<option value="${o.id}" ${o.id===produtoSelecionado?'selected':''}>${esc(o.title)} — ${brl(o.price)}</option>`).join('')}</select>
  <label>Canal</label><select id="pub_channel">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select>
  <label>Texto (editável; vazio gera com dados reais)</label><textarea id="pub_text" rows="6"></textarea>
@@ -660,6 +667,17 @@ async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items
  <button class="navy" onclick="criarPublicacao('agendada')">🗓️ Agendar publicação</button>
  <button class="sec" onclick="go('ia')">🤖 Criar anúncio automaticamente</button></div>
  <div id="pub_result"></div></div>`}
+async function divulgarTodos(){const btn=event?.target;if(btn){btn.disabled=true;btn.textContent='⏳ Gerando anúncios de todos...'}
+ try{const when=$('todos_when').value;
+ const d=await api('/api/publicacoes/divulgar-todos',{method:'POST',body:JSON.stringify({
+ channel:$('todos_channel').value,interval_minutes:Number($('todos_intervalo').value),
+ scheduled_at:when?new Date(when).toISOString():''})});
+ $('todos_result').innerHTML=`<p>✅ <b>${d.criadas} anúncio(s) gerado(s)</b> de ${d.total_produtos} produto(s) no ${esc(d.canal)}, um a cada ${d.intervalo_minutos} min.${d.ja_na_fila?` ${d.ja_na_fila} já estava(m) na fila e não duplicou.`:''}</p>
+ <p><small>${esc(d.aviso||'')}</small></p>
+ ${(d.items||[]).map(r=>`<details><summary>🗓️ <b>${esc(r.title)}</b> — ${r.scheduled_at?new Date(r.scheduled_at).toLocaleString('pt-BR'):''} · ${esc(r.status)}</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>`).join('')}
+ <button class="navy" onclick="go('agendamentos')">🗓️ Ver fila em Agendamentos</button>`;
+ toast(d.criadas+' anúncio(s) na fila');
+ }catch(e){toast(e.message)}finally{if(btn){btn.disabled=false;btn.textContent='🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR'}}}
 async function criarPublicacao(status){try{const when=$('pub_when').value;
  const d=await api('/api/publicacoes',{method:'POST',body:JSON.stringify({offer_id:Number($('pub_offer').value),
  channel:$('pub_channel').value,content:$('pub_text').value,scheduled_at:when?new Date(when).toISOString():'',

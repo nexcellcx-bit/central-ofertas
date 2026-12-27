@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.3.3"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3735,6 +3735,10 @@ def _offer_text(o,channel=""):
  return (f"🔥 {o.title}{desc}\n{old}{price} no {o.marketplace}.{coupon}\n"
  f"Confira os detalhes e compre direto no marketplace. Preço e estoque podem mudar.\n"
  f"Link de afiliado: podemos receber comissão, sem custo extra para você.")
+def _anuncio_texto(o,channel=""):
+ """Texto de divulgação (IA local, dados reais): legenda + hashtags."""
+ tags="#"+slugify(o.category or "ofertas").replace("-","")+" #ofertas #promocao #"+slugify(o.marketplace).replace("-","")
+ return _offer_text(o,channel)+"\n\n"+tags
 def _pub_dict(r):
  return {"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
@@ -3771,6 +3775,8 @@ class SocialIn(BaseModel):platform:str;handle:str="";credentials:str="";consent:
 class PublicationIn(BaseModel):
  offer_id:int;channel:str;content:str="";media_url:str="";scheduled_at:str="";campaign:str="";status:str="rascunho"
 class AiIn(BaseModel):offer_id:int;channel:str="Instagram";tone:str="direto"
+class DivulgarTodosIn(BaseModel):
+ channel:str="Instagram";interval_minutes:int=60;scheduled_at:str="";campaign:str="Divulgação em massa"
 class AutomationIn(BaseModel):
  enabled:int=0;paused:int=0;marketplaces:list[str]=[];categories:list[str]=[];channels:list[str]=[]
  min_commission:float=0;per_day:int=3;times:list[str]=["09:00","15:00","19:00"];interval_minutes:int=180
@@ -3978,6 +3984,61 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
   base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
   return {**_pub_dict(r),"share_url":_share_links(b.channel,content,f"{base}/ir/{o.id}"),
   "aviso":"Publicação automática só após conexão oficial aprovada; até lá use o compartilhamento manual assistido."}
+@app.post("/api/publicacoes/divulgar-todos",status_code=201)
+def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
+ """Um toque: gera anúncio de TODOS os produtos ativos e agenda em fila.
+ Sem duplicar produto já na fila do mesmo canal; respeita o limite de
+ publicações/dia do plano espalhando o excedente para os dias seguintes.
+ Status honesto: 'agendada' só com rede oficial conectada; senão fica
+ 'aguardando aprovação' com o horário da fila para aprovar/compartilhar."""
+ p=auth(authorization);tid=tenant(p)
+ if b.channel not in SOCIALS:raise HTTPException(400,"Canal inválido")
+ intervalo=max(5,min(1440,b.interval_minutes))
+ with Session() as s:
+  ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all()
+   if (o.stock_status or "disponível") not in ("indisponível","expirada/indisponível")]
+  ofertas.sort(key=lambda o:(-bool(o.featured),-(o.commission_rate or 0),
+   -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),o.price,o.id))
+  if not ofertas:raise HTTPException(400,"Nenhum produto ativo na vitrine. Cadastre/importe produtos primeiro.")
+  inicio=now()
+  if b.scheduled_at:
+   try:inicio=datetime.fromisoformat(b.scheduled_at.replace("Z","+00:00"))
+   except Exception:raise HTTPException(400,"Data de início inválida")
+   if inicio.tzinfo is None:inicio=inicio.replace(tzinfo=timezone.utc)
+  social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=b.channel).first()
+  conectado=bool(social and social.status=="conectado")
+  status="agendada" if conectado else "aguardando aprovação"
+  por_dia=max(1,PLAN_LIMITS[_plan_key(_user(s,p))]["publicacoes_dia"])
+  pendentes={r.offer_id for r in s.query(Publication).filter(
+   Publication.tenant_id==tid,Publication.channel==b.channel,
+   Publication.status.in_(["agendada","aguardando aprovação","aguardando conexão","manual assistida"])).all()}
+  criadas=[];ja_na_fila=0;slot=inicio;no_dia={}
+  # conta o que já está agendado por dia para respeitar o limite do plano
+  for r in s.query(Publication).filter(Publication.tenant_id==tid,
+   Publication.status.in_(["agendada","aguardando aprovação","aguardando conexão"])).all():
+   if r.scheduled_at:no_dia[_aware(r.scheduled_at).date()]=no_dia.get(_aware(r.scheduled_at).date(),0)+1
+  for o in ofertas:
+   if o.id in pendentes:ja_na_fila+=1;continue
+   while no_dia.get(slot.date(),0)>=por_dia:
+    slot=(slot+timedelta(days=1)).replace(hour=inicio.hour,minute=inicio.minute,second=0,microsecond=0)
+   content=_anuncio_texto(o,b.channel)
+   dedupe=hashlib.sha256(f"todos|{tid}|{o.id}|{b.channel}|{slot.isoformat()}".encode()).hexdigest()
+   if s.query(Publication).filter_by(dedupe_key=dedupe).first():ja_na_fila+=1;continue
+   r=Publication(tenant_id=tid,offer_id=o.id,channel=b.channel,title=o.title,content=content,
+    media_url=o.image_url,status=status,scheduled_at=slot,dedupe_key=dedupe,
+    campaign=(b.campaign or "Divulgação em massa")[:160])
+   s.add(r);s.flush();criadas.append(r)
+   no_dia[slot.date()]=no_dia.get(slot.date(),0)+1
+   slot=slot+timedelta(minutes=intervalo)
+  _audit(s,p,"divulgar todos",f"{b.channel}/{len(criadas)}/{ja_na_fila}");s.commit()
+  return {"ok":True,"canal":b.channel,"total_produtos":len(ofertas),"criadas":len(criadas),
+   "ja_na_fila":ja_na_fila,"intervalo_minutos":intervalo,"limite_dia_plano":por_dia,
+   "status":status,"rede_conectada":conectado,
+   "items":[_pub_dict(r) for r in criadas],
+   "aviso":(f"{len(criadas)} anúncio(s) gerado(s) e agendado(s) em fila a cada {intervalo} min no {b.channel}. "
+    +("Rede oficial conectada: a fila publica nos horários." if conectado else
+      "Rede ainda não conectada oficialmente: a fila fica aguardando aprovação para compartilhar manualmente — nada é publicado fingindo conexão."))
+   +(" Produtos já na fila não foram duplicados." if ja_na_fila else "")}
 @app.post("/api/publicacoes/{pid}/acao")
 def publicacao_acao(pid:int,body:dict,authorization:str|None=Header(None)):
  p=auth(authorization);acao=body.get("acao","")
