@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.3.1 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.3.2 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -120,3 +120,14 @@ com a solução escrita.
 
 ## Sem tarja 2.3.1
 Tarja amarela EM CONSTRUÇÃO retirada somente da Central de Ofertas; os demais sistemas mantêm a tarja.
+
+
+## Plataformas integradas no painel 2.3.2
+Faixa **🔗 Plataformas integradas** logo abaixo do botão COMEÇAR A GANHAR
+DINHEIRO, com as logos de Mercado Livre, Shopee, Amazon, Magalu,
+Americanas, SHEIN e AliExpress (modelo da foto do Renilson). Tocar numa
+logo abre a integração daquela plataforma já no cartão dela, com o botão
+de cadastro oficial: Shopee/Amazon/AliExpress/Mercado Livre/Magalu em
+**Marketplaces automáticos** e Americanas (programa pela Awin) e SHEIN
+(programa no app/site oficial) em **Marketplaces**. Nada é simulado:
+conexão só com credencial/aprovação oficial.

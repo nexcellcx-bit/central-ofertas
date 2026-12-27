@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.3.1"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.3.2"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -24,7 +24,7 @@ SCHEMA=os.environ.get("DB_SCHEMA","central_ofertas")
 args={"options":f"-csearch_path={SCHEMA}"} if DB.startswith("postgresql") else {"check_same_thread":False}
 engine=create_engine(DB,pool_pre_ping=True,connect_args=args); Session=sessionmaker(bind=engine); Base=declarative_base()
 SECRET=os.environ.get("SECRET_KEY","dev-central-ofertas"); FERNET=Fernet(base64.urlsafe_b64encode(hashlib.sha256(SECRET.encode()).digest()))
-MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"]
+MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Americanas","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"]
 MARKET_INFO={
 "Mercado Livre":{"icone":"🟡","cadastro":"https://www.mercadolivre.com.br/afiliados","api":"Manual honesto: sem API pública de afiliado; link oficial + importação pelo link"},
 "Shopee":{"icone":"🟠","cadastro":"https://affiliate.shopee.com.br/","api":"Shopee Affiliate Open API GraphQL oficial — conecte em Marketplaces automáticos"},
@@ -35,7 +35,8 @@ MARKET_INFO={
 "Hotmart":{"icone":"🔥","cadastro":"https://hotmart.com/pt-br/afiliados","api":"Hotmart API oficial OAuth — conecte em Marketplaces automáticos"},
 "Eduzz":{"icone":"🟢","cadastro":"https://www.eduzz.com/","api":"API oficial mediante conta aprovada"},
 "Monetizze":{"icone":"🟤","cadastro":"https://www.monetizze.com.br/","api":"API oficial mediante conta aprovada"},
-"SHEIN":{"icone":"⚫","cadastro":"https://br.shein.com/","api":"Programa conforme disponibilidade oficial"},
+"Americanas":{"icone":"🔴","cadastro":"https://www.americanas.com.br/especial/afiliados","api":"Programa de Afiliados Americanas pela rede Awin — cadastro oficial e aprovação do canal"},
+"SHEIN":{"icone":"⚫","cadastro":"https://m.shein.com/br/affiliate/recruit","api":"Programa de Afiliados SHEIN no app/site oficial, com validação de rede social"},
 "Casas Bahia":{"icone":"🔷","cadastro":"https://www.casasbahia.com.br/","api":"Links oficiais; API conforme programa"},
 "KaBuM!":{"icone":"🟠","cadastro":"https://www.kabum.com.br/","api":"Links oficiais; API conforme programa"},
 "Outro":{"icone":"🔗","cadastro":"","api":"Cadastro manual de link oficial"}}

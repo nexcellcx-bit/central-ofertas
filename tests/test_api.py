@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.3.1'
+ assert c.get('/health').json()['versao']=='2.3.2'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.1'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.3.2'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -417,3 +417,16 @@ def test_marketplaces_automaticos_oficiais(monkeypatch):
  h2={'Authorization':'Bearer '+r2.json()['token']}
  assert c.get('/api/ofertas',headers=h2).json()['items']==[]
  assert 'segredo-shopee' not in str(c.get('/api/marketplaces-auto',headers=h2).json())
+
+def test_painel_logos_plataformas_clicaveis():
+ from pathlib import Path
+ from app import main
+ html=(Path(__file__).resolve().parent.parent/'static'/'index.html').read_text()
+ assert 'Plataformas integradas' in html and 'faixaPlataformas()' in html
+ for nome in ('Mercado Livre','Shopee','Amazon','Magazine Luiza','Americanas','SHEIN','AliExpress'):
+  assert nome in html
+ assert "abrirPlataforma('${p.nome}','${p.destino}')" in html
+ assert 'data-market=' in html
+ assert main.MARKET_INFO['Americanas']['cadastro'].endswith('/especial/afiliados')
+ assert 'affiliate/recruit' in main.MARKET_INFO['SHEIN']['cadastro']
+ assert 'EM CONSTRUÇÃO' not in html  # tarja retirada só da Central (2.3.1)
