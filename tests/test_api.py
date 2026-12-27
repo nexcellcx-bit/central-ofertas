@@ -241,3 +241,38 @@ def test_importar_link_html_sem_id_na_url(monkeypatch):
  html_app=c.get('/').text
  assert 'Faltou o preço do produto' in html_app and 'await importarLinkOferta()' in html_app
  assert 'Cole o link e confira produto e preço antes de salvar' not in html_app
+
+
+def test_importar_link_preco_formatos_pagina_social(monkeypatch):
+ # Regressão 27/12 15:08: título/descrição/categoria preenchiam, mas o
+ # preço ficava vazio (placeholder 79,90) na página social do link curto.
+ import app.main as main
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ for trecho_preco in (
+  '"price":{"amount":289.99,"currency_id":"BRL"},"original_price":{"amount":899.99}',
+  '"price":{"fraction":289,"cents":99},"original_price":{"fraction":899,"cents":99}',
+  '"current_price":{"amount":"289.99"},"original_price":{"amount":"899.99"}',
+ ):
+  html='<html><head><meta property="og:title" content="Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Peças Easy">'
+  html+='<meta property="og:description" content="Olha o que eu encontrei! Brinox - Jogo de Panelas">'
+  html+='<meta property="og:image" content="https://http2.mlstatic.com/D_NQ_NP_960612-MLB3904474987_1.jpg"></head>'
+  html+='<body><script>window.__PRELOADED_STATE__={"item_id":"MLB3904474987","category_id":"MLB1234",'+trecho_preco+'};</script></body></html>'
+  monkeypatch.setattr(main,'_resolver_link_ml',lambda url,html=html:('https://www.mercadolivre.com.br/social/afiliado',html))
+  monkeypatch.setattr(main,'_json_ml',lambda caminho:({'name':'Panelas','path_from_root':[{'name':'Casa'},{'name':'Panelas e Frigideiras'},{'name':'Jogo de Panelas'}]} if caminho=='/categories/MLB1234' else None))
+  d=c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://meli.la/25zwXtC'})
+  assert d.status_code==200,d.text
+  x=d.json()
+  assert x['price']==289.99 and x['old_price']==899.99,x
+  assert x['category']=='Panelas e Frigideiras / Jogo de Panelas'
+ # Spans andes-money-amount e texto R$ também preenchem sozinhos.
+ html='''<html><head><meta property="og:title" content="Brinox - Jogo de Panelas"></head><body>
+ <span class="andes-money-amount andes-money-amount--previous"><span class="andes-money-amount__fraction">899</span><span class="andes-money-amount__cents">99</span></span>
+ <span class="andes-money-amount"><span class="andes-money-amount__fraction">289</span><span class="andes-money-amount__cents">99</span></span>
+ </body></html>'''
+ monkeypatch.setattr(main,'_resolver_link_ml',lambda url:('https://www.mercadolivre.com.br/social/afiliado',html))
+ monkeypatch.setattr(main,'_json_ml',lambda caminho:None)
+ x=c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://meli.la/25zwXtC'}).json()
+ assert x['price']==289.99 and x['old_price']==899.99,x
+ oferta={k:x[k] for k in ('title','description','category','marketplace','price','old_price','freight','coupon','image_url','affiliate_url','rating','sales_count','stock_status','external_id','source')}
+ oferta['commission_rate']=12
+ assert c.post('/api/ofertas',headers=h,json=oferta).status_code==201

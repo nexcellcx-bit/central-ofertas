@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.1"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.2"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -341,12 +341,57 @@ def _texto_json_ml(html,chaves):
  return ""
 def _numero_json_ml(html,chaves):
  for chave in chaves:
-  for padrao in (r'"'+re.escape(chave)+r'"\s*:\s*\{\s*"value"\s*:\s*([0-9]+(?:[.,][0-9]+)?)',r'"'+re.escape(chave)+r'"\s*:\s*([0-9]+(?:[.,][0-9]+)?)'):
+  for padrao in (r'"'+re.escape(chave)+r'"\s*:\s*\{\s*"value"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)"?',r'"'+re.escape(chave)+r'"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)"?'):
    m=re.search(padrao,html or "")
    if m:
     n=_preco_html(m.group(1))
     if n>0:return n
  return 0
+def _precos_html_ml(html,descricao=""):
+ # A página social do link curto traz o preço em formatos que variam:
+ # JSON aninhado {"price":{"amount":289.99}}, fraction/cents separados,
+ # spans andes-money-amount ou texto "R$ 289,99". Lê todos, sem inventar.
+ texto=hunesc(html or "");preco=0;antigo=0
+ for chave,destino in (("original_price","antigo"),("old_price","antigo"),("list_price","antigo"),("regular_price","antigo"),("current_price","preco"),("sale_price","preco"),("price","preco")):
+  m=re.search(r'"'+chave+r'"\s*:\s*\{[^{}]{0,300}?"(?:amount|value)"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)"?',texto)
+  if not m:
+   m=re.search(r'"'+chave+r'"\s*:\s*\{[^{}]{0,300}?"fraction"\s*:\s*"?([0-9.]+)"?[^{}]{0,120}?"cents"\s*:\s*"?([0-9]{1,2})"?',texto)
+   if m:
+    n=_preco_html(m.group(1).replace(".","")+","+m.group(2).zfill(2))
+    if destino=="antigo" and not antigo:antigo=n
+    if destino=="preco" and not preco:preco=n
+    continue
+  if m:
+   n=_preco_html(m.group(1))
+   if destino=="antigo" and not antigo:antigo=n
+   if destino=="preco" and not preco:preco=n
+ if not preco:preco=_numero_json_ml(texto,("price_amount","current_price","sale_price","price"))
+ if not antigo:antigo=_numero_json_ml(texto,("original_price","old_price","list_price","regular_price"))
+ # Spans de preço do Mercado Livre (fraction + cents), na ordem da página:
+ # o primeiro sem marca de "previous" é o preço atual; com previous, antigo.
+ for m in re.finditer(r'andes-money-amount__fraction[^>]*>\s*([0-9.]+)\s*<[^>]*>(?:\s*<[^>]*class="[^"]*andes-money-amount__cents[^"]*"[^>]*>\s*([0-9]{1,2})\s*<)?',texto):
+  n=_preco_html(m.group(1).replace(".","")+","+str(m.group(2) or "0").zfill(2))
+  if n<=0:continue
+  antes=texto[max(0,m.start()-400):m.start()].rsplit("andes-money-amount",1)[-1]
+  if "previous" in antes or "original" in antes:
+   if not antigo:antigo=n
+  elif not preco:preco=n
+  if preco and antigo:break
+ # Texto visível/descrição com R$: ignora parcela ("12x R$ ...") e frete.
+ if not preco or not antigo:
+  valores=[]
+  for m in re.finditer(r'R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})|[0-9]+(?:,[0-9]{2})?)',descricao+" "+re.sub(r"<[^>]+>"," ",texto)):
+   contexto=(descricao+" "+re.sub(r"<[^>]+>"," ",texto))[max(0,m.start()-30):m.start()].lower()
+   if "x " in contexto[-6:] or "frete" in contexto:continue
+   n=_preco_html(m.group(1))
+   if n>0 and n not in valores:valores.append(n)
+   if len(valores)>=4:break
+  if valores:
+   primeiros=valores[:2]
+   if not preco:preco=min(primeiros) if len(primeiros)>1 else primeiros[0]
+   if not antigo and len(primeiros)>1 and max(primeiros)>preco:antigo=max(primeiros)
+ if antigo and preco and antigo<=preco:antigo=0
+ return preco,antigo
 def _id_html_ml(html):
  # Link curto de afiliado pode cair numa página sem MLB na URL final, mas
  # o ID público do anúncio costuma vir no estado embutido/canonical.
@@ -387,8 +432,10 @@ def _produto_html_ml(html):
  titulo=titulo or _texto_json_ml(html,("title","name"))
  imagem=metas.get("og:image","") or _texto_json_ml(html,("secure_url","image_url","thumbnail","url"))
  if imagem and "mlstatic.com" not in imagem:imagem=metas.get("og:image","")
- preco=_preco_html(metas.get("product:price:amount") or metas.get("og:price:amount")) or _numero_json_ml(html,("price","amount","sale_price","current_price"))
- return {"title":dados.get("title") or titulo,"description":dados.get("description") or metas.get("og:description","") or _texto_json_ml(html,("description",)),"category":dados.get("category") or "","category_id":dados.get("category_id") or _texto_json_ml(html,("category_id",)),"price":dados.get("price") or preco,"old_price":dados.get("old_price") or _numero_json_ml(html,("original_price","old_price","list_price","regular_price")),"image_url":dados.get("image_url") or imagem,"rating":dados.get("rating") or _numero_json_ml(html,("rating_average","average_rating","rating")),"external_id":dados.get("external_id") or _id_html_ml(html)[0]}
+ descricao=dados.get("description") or metas.get("og:description","") or _texto_json_ml(html,("description",))
+ preco_html,antigo_html=_precos_html_ml(html,descricao)
+ preco=_preco_html(metas.get("product:price:amount") or metas.get("og:price:amount")) or preco_html
+ return {"title":dados.get("title") or titulo,"description":descricao,"category":dados.get("category") or "","category_id":dados.get("category_id") or _texto_json_ml(html,("category_id",)),"price":dados.get("price") or preco,"old_price":dados.get("old_price") or antigo_html,"image_url":dados.get("image_url") or imagem,"rating":dados.get("rating") or _numero_json_ml(html,("rating_average","average_rating","rating")),"external_id":dados.get("external_id") or _id_html_ml(html)[0]}
 @app.post("/api/ofertas/importar-link")
 def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
  p=auth(authorization);url=b.url.strip()
