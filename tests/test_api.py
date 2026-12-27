@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='1.2.0'
+ assert c.get('/health').json()['versao']=='2.0.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='1.2.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.0.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -41,7 +41,7 @@ def test_fluxo():
  r=c.post('/api/cadastro',json=base);assert r.status_code==201,r.text
  assert r.json()['demo'] and r.json()['dias_restantes'] in (13,14)
  h={'Authorization':'Bearer '+r.json()['token']};slug=r.json()['slug']
- assert c.get('/api/planos',headers=h).json()['planos']['pro'] is None  # DEMO sem valores
+ assert c.get('/api/planos',headers=h).json()['planos']['profissional'] is None  # DEMO sem valores
  for m,p in [('Shopee',90),('Amazon',100)]:
   assert c.post('/api/ofertas',headers=h,json={'title':'Fone X','price':p,'old_price':150,'coupon':'IDEIA10','marketplace':m,'affiliate_url':'https://example.com/x','group_key':'fone-x'}).status_code==201
  v=c.get('/api/vitrine/'+slug).json();assert len(v['ofertas'])==2 and v['ofertas'][0]['discount']>0

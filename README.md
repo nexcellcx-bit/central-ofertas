@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
-Slogan: Todas as ofertas. Um só lugar.
-Versão 1.2.0 — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
+Versão 2.0.0 — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -30,3 +30,16 @@ real; senha nunca no chat/repositório).
 Rodar: `uvicorn app.main:app --port 8790`
 Sem scraping violando regras, sem venda/comissão simulada: integração só com
 credenciais oficiais e comissão só quando confirmada pelo parceiro.
+
+## Central de Ofertas 2.0
+Assistente COMEÇAR A GANHAR DINHEIRO em 9 etapas, dashboard com dados reais,
+marketplaces/programas (Mercado Livre, Shopee, Amazon, AliExpress, Magalu,
+Awin, Hotmart, Eduzz, Monetizze e outros), redes sociais com compartilhamento
+manual assistido, produtos com filtros/favoritos/importação CSV autorizada,
+IA local editável, piloto automático com fila anti-duplicação e pausa total,
+vitrine pública, financeiro com importação/exportação PDF/Excel/CSV,
+campanhas, análise inteligente, planos Básico/Profissional/Premium com
+limites, DEMO 14 dias, MFA TOTP, auditoria e backup manual.
+
+Status honesto: APIs/publicação automática/pagamento só após credenciais e
+aprovação oficial. Nada de conexão, venda, comissão ou publicação simulada.

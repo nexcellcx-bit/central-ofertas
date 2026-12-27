@@ -41,6 +41,7 @@ topbar h2{margin:0;color:#0f2a52;font-size:21px;flex:1}
 html[data-tema="verde"] topbar{border-bottom-color:#16a34a}html[data-tema="verde"] #backBtn{background:#16a34a}html[data-tema="verde"] .kpi{border-top-color:#16a34a}
 html[data-tema="roxo"] topbar{border-bottom-color:#7c3aed}html[data-tema="roxo"] #backBtn{background:#7c3aed}html[data-tema="roxo"] .kpi{border-top-color:#7c3aed}
 html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="vermelho"] #backBtn{background:#dc2626}html[data-tema="vermelho"] .kpi{border-top-color:#dc2626}
+html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .card,html[data-dark="1"] .kpi,html[data-dark="1"] .offer{background:#16233a;color:#e5edf8}html[data-dark="1"] input,html[data-dark="1"] select,html[data-dark="1"] textarea{background:#0f1b2e;color:#fff;border-color:#334155}html[data-dark="1"] topbar{background:#111c30}html[data-dark="1"] topbar h2{color:#fff}
 @media(max-width:820px){#side{transform:translateX(-100%);transition:.25s}#side.open{transform:none;box-shadow:0 0 40px #0008}main{margin-left:0;padding:0 12px 90px}topbar{margin:0 -12px;padding:10px 12px}#burger{display:block}#login{flex-direction:column}#login .brand{padding:20px}#login .brand .logo{font-size:44px}#login .brand h1{font-size:23px}.f2{grid-template-columns:1fr}}
 </style></head><body><style>@media print{[data-ideia-em-construcao]{display:none!important}}</style><div data-ideia-em-construcao="1" role="note" aria-label="Em construção — pode testar normalmente" style="position:sticky;top:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;min-height:30px;padding:5px 12px;box-sizing:border-box;background:repeating-linear-gradient(45deg,#f5c400 0 16px,#111111 16px 32px);color:#111111;font:700 13px/1.3 Arial,Helvetica,sans-serif;letter-spacing:.05em;text-align:center;pointer-events:none"><span style="background:#f5c400;padding:2px 14px;border:2px solid #111111;border-radius:999px">🚧 EM CONSTRUÇÃO — pode testar normalmente</span></div>
 <div id="loading">Carregando o sistema…<br><small style="color:#bfdbfe">servidor gratuito acordando, pode levar até 1 minuto</small></div>
@@ -48,7 +49,7 @@ html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="ve
 <section id="login">
  <div class="brand"><div class="logo">🏷️</div>
   <h1>IDEIA TECNOLOGIA<br><span>CENTRAL DE OFERTAS</span></h1>
-  <p class="slogan">Todas as ofertas. Um só lugar.</p>
+  <p class="slogan">Conecte. Divulgue. Venda. Ganhe comissões.</p>
   <p>Links de afiliado identificados. Pagamento e entrega no marketplace.</p></div>
  <div class="form"><div class="box">
   <div id="loginBox">
@@ -56,7 +57,7 @@ html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="ve
   <label>Usuário ou e-mail</label><input id="luser" autocomplete="username" placeholder="Seu usuário ou e-mail">
   <label>Senha</label><div class="eye"><input id="lpass" type="password" autocomplete="current-password" placeholder="Sua senha">
   <button type="button" onclick="toggleEye()" aria-label="Mostrar senha">👁️</button></div>
-  <p id="loginMsg"></p>
+  <label>Código de dois fatores (se ativado)</label><input id="lmfa" inputmode="numeric" maxlength="6" placeholder="6 números"><p id="loginMsg"></p>
   <button id="btnLogin" style="width:100%;padding:14px;font-size:16px" onclick="doLogin()">Entrar</button>
   <button class="ok" style="width:100%;padding:14px;font-size:16px;margin-top:10px;background:#16a34a" onclick="mostrarCadastro()">NÃO SOU CLIENTE</button>
   <p style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Crie sua conta DEMO e teste <b>14 dias grátis</b>, no seu painel separado, isolado do administrativo. Os valores só aparecem quando o teste concluir.</p></div>
@@ -76,12 +77,12 @@ html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="ve
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">1.1.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.0.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
 <div id="publico">
- <header class="pub"><h1>IDEIA TECNOLOGIA</h1><div class="slogan">Central de Ofertas — Todas as ofertas. Um só lugar.</div>
+ <header class="pub"><h1>IDEIA TECNOLOGIA</h1><div class="slogan">Central de Ofertas — Conecte. Divulgue. Venda. Ganhe comissões.</div>
  <p id="pubLoja">Links de afiliado identificados. Pagamento e entrega no marketplace.</p>
  <button class="sec" onclick="irLogin()">Entrar no sistema</button></header>
  <div class="pubmain">
@@ -93,15 +94,15 @@ html[data-tema="vermelho"] topbar{border-bottom-color:#dc2626}html[data-tema="ve
 <div id="app">
  <aside id="side">
   <div class="logo">🏷️ IDEIA <span>TECNOLOGIA</span><br>CENTRAL DE OFERTAS</div>
-  <div class="slogan2">Todas as ofertas. Um só lugar.</div>
+  <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">1.1.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.0.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
   <topbar><button id="backBtn" onclick="voltar()" aria-label="Voltar" title="Voltar para a aba anterior" style="display:none">←</button><button id="burger" onclick="toggleMenu()">☰</button>
    <h2 id="title">Painel</h2>
-   <button class="navy sm" onclick="refresh()">⟳ Atualizar</button></topbar>
+   <button class="sec sm" onclick="toggleDark()" title="Modo claro/escuro">🌙 Tema</button><button class="navy sm" onclick="refresh()">⟳ Atualizar</button></topbar>
   <div id="trialBanner"></div><div id="view"></div>
  </main>
  <button id="btnMinhaIdeia" onclick="go('solicitacao')">💡 MINHA IDEIA!</button>
@@ -115,10 +116,14 @@ const num=v=>Number(v||0).toLocaleString('pt-BR');
 const dinheiro=v=>Number(String(v||'0').replace(/\./g,'').replace(',','.'))||0;
 let token=sessionStorage.getItem('central_token')||'', me=null, tela='painel', historico=[];
 localStorage.removeItem('token'); /* sessão antiga não pula o login: igual DJ, só a sessão da aba vale */
-const MENU=[['painel','🏠 Painel'],['ofertas','🏷️ Minhas ofertas'],['vitrine','🛍️ Minha vitrine'],
-['integracoes','🔌 Integrações e afiliados'],['financeiro','💰 Financeiro'],['plano','💳 Meu plano'],
+const MENU=[['painel','🏠 Painel'],['comecar','🚀 Começar a ganhar dinheiro'],['produtos','🔎 Buscar ofertas'],
+['ofertas','🏷️ Minhas ofertas'],['divulgar','📣 Criar divulgação'],['vitrine','🛍️ Minha vitrine'],
+['integracoes','🔌 Marketplaces'],['redes','📱 Redes sociais'],['ia','🤖 Inteligência artificial'],
+['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Piloto automático'],['campanhas','📣 Campanhas'],
+['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios e análise'],['plano','💳 Meu plano'],
+['ajuda','🎓 Central de ajuda'],['admin','🛠️ Painel administrativo'],
 ['solicitacao','💡 MINHA IDEIA!'],['ideias','💡 Ideias dos clientes'],['config','⚙️ Configurações']];
-const MARKETS=["Mercado Livre","Shopee","Amazon","Magazine Luiza","AliExpress","SHEIN","Casas Bahia","KaBuM!","Outro"];
+const MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"];
 async function api(path,opt={}){const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});
  if(r.status===401&&token&&!path.startsWith('/api/login')){logout();throw new Error('Sessão expirada. Entre de novo.')}
  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Erro no servidor.');return d}
@@ -140,7 +145,7 @@ async function doCadastro(){const nome=$('c_nome').value.trim(),empresa=$('c_emp
 async function doLogin(){if(!$('luser').value.trim()){$('loginMsg').textContent='Digite o usuário ou e-mail.';$('luser').focus();return}
  if(!$('lpass').value){$('loginMsg').textContent='Digite a senha.';$('lpass').focus();return}
  const b=$('btnLogin');b.disabled=true;b.textContent='Entrando…';$('loginMsg').textContent='';
- try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('luser').value.trim(),password:$('lpass').value})});
+ try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('luser').value.trim(),password:$('lpass').value,mfa_code:$('lmfa').value.trim()})});
   token=d.token;sessionStorage.setItem('central_token',token);$('lpass').value='';await boot();
  }catch(e){$('loginMsg').textContent=e.message}finally{b.disabled=false;b.textContent='Entrar'}}
 $('lpass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
@@ -155,7 +160,7 @@ async function boot(){me=await api('/api/me');aplicarTema();
  $('who').textContent=(me.nome||me.usuario)+' · '+me.papel+(me.empresa?' · '+me.empresa:'');
  $('verApp').textContent=me.versao;$('verLogin').textContent=me.versao;
  $('trialBanner').innerHTML=me.demo?`<div class="card" style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-weight:700">🧪 DEMO${me.empresa?' — '+esc(me.empresa):''}: faltam ${me.dias_restantes} dia(s), até ${new Date(me.teste_ate).toLocaleDateString('pt-BR')}. Os valores aparecem quando o teste concluir.</div>`:'';
- const menuVisivel=me.is_admin?MENU.filter(m=>m[0]!=='solicitacao'):MENU.filter(m=>m[0]!=='ideias');
+ const menuVisivel=me.is_admin?MENU.filter(m=>m[0]!=='solicitacao'):MENU.filter(m=>!['ideias','admin'].includes(m[0]));
  $('menu').innerHTML=menuVisivel.map(m=>`<button data-t="${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('');
  $('btnMinhaIdeia').style.display=me.is_admin?'none':'block';
  historico=[];go('painel')}
@@ -165,8 +170,10 @@ function voltar(){go(historico.pop()||'painel',{voltar:true})}
 function go(t,opt={}){if(t!==tela&&!opt.voltar)historico.push(tela);tela=t;$('side').classList.remove('open');atualizarVoltar();
  document.querySelectorAll('#menu button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  $('title').textContent=(MENU.find(m=>m[0]===t)||[])[1]?.replace(/^\S+\s/,'')||t;
- ({painel:vPainel,ofertas:vOfertas,vitrine:vVitrine,integracoes:vIntegracoes,financeiro:vFinanceiro,
-   plano:vPlano,solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
+ ({painel:vPainel,comecar:vComecar,produtos:vProdutos,ofertas:vOfertas,divulgar:vDivulgar,vitrine:vVitrine,
+   integracoes:vIntegracoes,redes:vRedes,ia:vIA,agendamentos:vAgendamentos,piloto:vPiloto,campanhas:vCampanhas,
+   financeiro:vFinanceiro,analise:vAnalise,plano:vPlano,ajuda:vAjuda,admin:vAdmin,
+   solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
 async function refresh(){try{await boot();toast('Atualizado.')}catch(e){toast(e.message)}}
 function linkVitrine(){return location.origin+'/?loja='+(me?me.slug:'ideia')}
 async function vPainel(){let fin={},ofs=[];try{fin=await api('/api/financeiro');ofs=(await api('/api/ofertas')).items}catch(e){}
@@ -212,6 +219,10 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <label>Link oficial de afiliado*</label><input id="o_link" placeholder="https://...">
   <label>Foto (endereço da imagem)</label><input id="o_img" placeholder="https://...">
   <label>Grupo do comparador (mesmo produto em várias lojas)</label><input id="o_group" placeholder="ex.: fone-x">
+  <div class="f2"><div><label>Comissão estimada %</label><input id="o_commission" inputmode="decimal" placeholder="10"></div>
+  <div><label>Avaliação (0 a 5)</label><input id="o_rating" inputmode="decimal" placeholder="4,8"></div>
+  <div><label>Disponibilidade</label><select id="o_stock"><option>disponível</option><option>indisponível</option><option>consultar</option></select></div>
+  <div><label>ID externo</label><input id="o_external"></div></div>
   <label><input type="checkbox" id="o_featured" style="width:auto"> ⭐ Destaque</label>
   <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
   <button onclick="addOffer()" style="margin-top:10px">Adicionar oferta</button></div>
@@ -225,7 +236,7 @@ async function addOffer(){try{await api('/api/ofertas',{method:'POST',body:JSON.
  marketplace:$('o_market').value,price:dinheiro($('o_price').value),old_price:dinheiro($('o_old').value),
  freight:dinheiro($('o_freight').value),coupon:$('o_coupon').value.trim(),image_url:$('o_img').value.trim(),
  affiliate_url:$('o_link').value.trim(),group_key:$('o_group').value.trim(),
- featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0})});
+ featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0,commission_rate:dinheiro($('o_commission').value),rating:dinheiro($('o_rating').value),stock_status:$('o_stock').value,external_id:$('o_external').value.trim()})});
  toast('Oferta cadastrada ✅');vOfertas()}catch(e){toast(e.message)}}
 async function delOffer(id){if(!confirm('Excluir esta oferta da vitrine?'))return;
  try{await api('/api/ofertas/'+id,{method:'DELETE'});toast('Oferta excluída.');vOfertas()}catch(e){toast(e.message)}}
@@ -354,12 +365,30 @@ async function vConfig(){$('view').innerHTML=`
  <button onclick="salvarTema()">Salvar tema</button></div>
  <div class="card"><h3 style="margin-top:0;color:#0f2a52">🛍️ Minha vitrine</h3>
  <input readonly value="${esc(linkVitrine())}" onclick="this.select()"></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🔒 Segurança, MFA e backup</h3>
+ <label>Senha atual</label><input id="sec_current" type="password">
+ <label>Nova senha</label><input id="sec_new" type="password"><label>Repita a nova senha</label><input id="sec_repeat" type="password">
+ <button onclick="trocarSenha()">Trocar senha</button>
+ <hr><button class="navy" onclick="iniciarMFA()">📱 Ativar autenticação em dois fatores</button>
+ <div id="mfaBox"></div><hr>
+ <button class="sec" onclick="downloadAuth('/api/backup','central-ofertas-backup.json')">⬇️ Baixar backup dos meus dados</button>
+ <button class="sec" onclick="verAuditoria()">🧾 Ver registro de atividades</button><div id="auditBox"></div>
+ <p><small>Tokens e credenciais ficam cifrados e nunca são exibidos. Backup automático externo depende do plano de produção.</small></p></div>
  <div class="card"><h3 style="margin-top:0;color:#0f2a52">Sobre</h3>
  <p>CENTRAL DE OFERTAS · Versão ${esc(me.versao)} · IDEIA TECNOLOGIA<br>
- <small>Todas as ofertas. Um só lugar. Integrações só com credenciais oficiais, sem simular vendas ou comissões.</small></p></div>`;
+ <small>Conecte. Divulgue. Venda. Ganhe comissões. Integrações só com credenciais oficiais, sem simular vendas ou comissões.</small></p></div>`;
  $('temaSel').value=me.tema||'';loadPasskeys()}
 async function salvarTema(){try{const d=await api('/api/tema',{method:'PUT',body:JSON.stringify({theme:$('temaSel').value})});
  me.tema=d.theme;aplicarTema();toast('Tema salvo ✅')}catch(e){toast(e.message)}}
+
+async function trocarSenha(){try{const d=await api('/api/seguranca/senha',{method:'POST',body:JSON.stringify({current:$('sec_current').value,new:$('sec_new').value,repeat:$('sec_repeat').value})});toast(d.aviso)}catch(e){toast(e.message)}}
+async function iniciarMFA(){try{const d=await api('/api/seguranca/mfa/iniciar',{method:'POST',body:'{}'});
+ $('mfaBox').innerHTML=`<p>Cadastre no aplicativo autenticador com esta chave (não mande pelo chat):</p><input readonly value="${esc(d.secret)}" onclick="this.select()">
+ <label>Código de 6 números</label><input id="mfa_code" inputmode="numeric" maxlength="6">
+ <button class="ok" onclick="confirmarMFA()">Confirmar dois fatores</button><p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
+async function confirmarMFA(){try{await api('/api/seguranca/mfa/confirmar',{method:'POST',body:JSON.stringify({code:$('mfa_code').value})});toast('Dois fatores ativado ✅')}catch(e){toast(e.message)}}
+async function verAuditoria(){try{const d=await api('/api/seguranca/auditoria');
+ $('auditBox').innerHTML=d.items.map(x=>`<p><small>${esc((x.quando||'').slice(0,16).replace('T',' '))}</small> <b>${esc(x.acao)}</b> ${esc(x.detalhe||'')}</p>`).join('')||'<p>Sem registros.</p>'}catch(e){toast(e.message)}}
 const soDigitos=v=>String(v||'').replace(/\D/g,'');
 function mascaraCnpj(v){let d=soDigitos(v).slice(0,14);
  return d.replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3')
@@ -378,6 +407,266 @@ function falarParaCampo(id,btn){const SR=window.SpeechRecognition||window.webkit
  rec.onerror=()=>toast('Não consegui ouvir. Confira a permissão do microfone ou digite.');
  rec.onend=()=>{if(btn){btn.disabled=false;btn.textContent='🎤 Falar minha ideia'}};
  try{rec.start()}catch(e){toast('Não consegui abrir o microfone. Pode digitar.');if(btn)btn.disabled=false}}
+
+/* ===== CENTRAL DE OFERTAS 2.0 ===== */
+const SOCIALS=["Instagram","Facebook","WhatsApp Business","TikTok","Telegram","YouTube","Pinterest","Threads"];
+function statusBadge(s){const cor=s==='verde'?'green':(s==='vermelho'?'red':'');return `<span class="badge ${cor}">${s==='verde'?'🟢':s==='amarelo'?'🟡':'🔴'} ${esc(s)}</span>`}
+function downloadAuth(path,nome){fetch(path,{headers:{Authorization:'Bearer '+token}}).then(async r=>{if(!r.ok)throw new Error('Não consegui baixar.');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nome;a.click()}).catch(e=>toast(e.message))}
+async function vPainel(){let d={},on={};try{d=await api('/api/dashboard');on=await api('/api/onboarding')}catch(e){toast(e.message)}
+ const feitos=Object.values(on.detectado||{}).filter(Boolean).length;
+ $('view').innerHTML=`<div class="card" style="background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff">
+ <h2 style="margin:0">Conecte. Divulgue. Venda. Ganhe comissões.</h2>
+ <p>Assistente para quem está começando: ${feitos} de 9 etapas detectadas.</p>
+ <button onclick="go('comecar')" style="font-size:18px;padding:16px 22px">🚀 COMEÇAR A GANHAR DINHEIRO</button></div>
+ <div class="kpis">
+ ${[['💰 Comissões hoje',brl(d.comissoes_hoje)],['📅 Comissões do mês',brl(d.comissoes_mes)],['⏳ Pendentes',brl(d.comissoes_pendentes)],
+ ['✅ Aprovadas',brl(d.comissoes_aprovadas)],['🛒 Vendas confirmadas',num(d.vendas_confirmadas)],['👆 Cliques',num(d.cliques)],
+ ['🏷️ Anúncios ativos',num(d.anuncios_ativos)],['🗓️ Publicações agendadas',num(d.publicacoes_agendadas)],
+ ['📈 Taxa de conversão',d.taxa_conversao==null?'sem dados':d.taxa_conversao+'%']].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
+ <div class="card"><h3 style="margin-top:0">Ações rápidas</h3><div class="bar">
+ ${[['divulgar','📣 Criar divulgação'],['produtos','🔎 Buscar ofertas'],['integracoes','🔌 Conectar marketplaces'],['redes','📱 Redes sociais'],
+ ['ia','🤖 Inteligência artificial'],['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Automação'],['vitrine','🛍️ Minha vitrine'],
+ ['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios'],['config','⚙️ Configurações'],['ajuda','🎓 Central de ajuda']]
+ .map(x=>`<button class="navy" onclick="go('${x[0]}')">${x[1]}</button>`).join('')}</div>
+ <p><small>${esc(d.aviso||'')}</small></p><input readonly value="${esc(linkVitrine())}" onclick="this.select()"></div>`}
+async function vComecar(){let on={},prof={};try{on=await api('/api/onboarding');prof=await api('/api/perfil-afiliado')}catch(e){toast(e.message)}
+ const det=on.detectado||{},keys=['perfil','marketplaces','redes','categorias','ia','horarios','vitrine','divulgacao','resultados'];
+ const destinos=['comecar','integracoes','redes','comecar','ia','piloto','vitrine','divulgar','financeiro'];
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🚀 COMEÇAR A GANHAR DINHEIRO</h2>
+ <p>Faça uma etapa por vez. Links oficiais, progresso e instruções em português.</p>
+ <div style="height:14px;background:#e8eef7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${Object.values(det).filter(Boolean).length/9*100}%;background:#16a34a"></div></div></div>
+ ${(on.etapas||[]).map((e,i)=>`<div class="card"><h3 style="margin-top:0">${det[keys[i]]?'✅':'⬜'} Etapa ${i+1} — ${esc(e)}</h3>
+ <button onclick="go('${destinos[i]}')">${det[keys[i]]?'Revisar etapa':'Fazer agora'}</button></div>`).join('')}
+ <div class="card"><h3 style="margin-top:0">👤 Perfil de afiliado e categorias</h3>
+ <label>Nome público</label><input id="pf_nome" value="${esc(prof.display_name||'')}">
+ <label>Nicho</label><input id="pf_nicho" value="${esc(prof.niche||'')}" placeholder="Ex.: tecnologia, casa, beleza">
+ <label>Categorias (separadas por vírgula)</label><input id="pf_cats" value="${esc((prof.categories||[]).join(', '))}">
+ <label>Descrição da vitrine</label><textarea id="pf_bio">${esc(prof.bio||'')}</textarea>
+ <div class="f2"><div><label>Logo (endereço da imagem)</label><input id="pf_logo" value="${esc(prof.logo_url||'')}"></div>
+ <div><label>Banner (endereço da imagem)</label><input id="pf_banner" value="${esc(prof.banner_url||'')}"></div></div>
+ <button class="ok" onclick="salvarPerfil()">💾 Salvar perfil e categorias</button>
+ <p><small>Vídeos tutoriais da Central ficam na Central de ajuda. Nenhuma etapa promete ganho garantido.</small></p></div>`}
+async function salvarPerfil(){try{await api('/api/perfil-afiliado',{method:'PUT',body:JSON.stringify({
+ display_name:$('pf_nome').value,niche:$('pf_nicho').value,categories:$('pf_cats').value.split(',').map(x=>x.trim()).filter(Boolean),
+ bio:$('pf_bio').value,logo_url:$('pf_logo').value,banner_url:$('pf_banner').value})});
+ await api('/api/onboarding',{method:'PUT',body:JSON.stringify({step:2,done:[1,4],data:{}})});toast('Perfil salvo ✅');vComecar()}catch(e){toast(e.message)}}
+async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
+ <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>
+ ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.marketplace)} ${statusBadge(r.semaforo)}</h3>
+ <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.api)}. ${esc(r.manual)}</small></p>
+ <div class="bar">${r.cadastro?`<a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Cadastrar como afiliado</button></a>`:''}
+ <button class="sec" onclick="testarIntegracao('${esc(r.marketplace)}')">Testar conexão</button></div>
+ <label>Identificação de afiliado</label><input id="int_id_${i}" value="${esc(r.affiliate_id)}">
+ <label>API/token oficial (cole só aqui dentro)</label><div class="eye"><input id="int_cred_${i}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado — cole só para trocar':'Credenciais oficiais'}">
+ <button type="button" onclick="toggleEyeId('int_cred_${i}')">👁️</button></div>
+ <button onclick="salvarIntegracao(${i},'${esc(r.marketplace)}')">Salvar / conectar conta</button></div>`).join('')}
+ <div class="card"><h3 style="margin-top:0">📥 Importar produtos autorizados (CSV)</h3>
+ <p><small>Colunas: title,description,category,marketplace,price,coupon,image_url,affiliate_url,external_id. Só arquivo/relatório que você tem autorização para usar.</small></p>
+ <textarea id="imp_csv" rows="5" placeholder="title,marketplace,price,affiliate_url"></textarea>
+ <button onclick="importarProdutos()">Importar produtos</button></div>`}
+async function testarIntegracao(m){try{const d=await api('/api/integracoes/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});alert(d.mensagem);vIntegracoes()}catch(e){toast(e.message)}}
+async function importarProdutos(){try{const d=await api('/api/produtos/importar',{method:'POST',body:JSON.stringify({csv:$('imp_csv').value})});
+ toast(`Importados: ${d.criados} novos, ${d.atualizados} atualizados, ${d.ignorados} ignorados.`)}catch(e){toast(e.message)}}
+async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais')).items}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
+ <p>Publicação automática só com app/conta oficial aprovada. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
+ ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
+ <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.regra)}</small></p>
+ <a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Abrir cadastro oficial</button></a>
+ <label>Perfil / página / canal</label><input id="soc_handle_${i}" value="${esc(r.handle)}" placeholder="@seuperfil">
+ <label>Token oficial (cole só aqui dentro)</label><div class="eye"><input id="soc_cred_${i}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado':'Token oficial aprovado'}">
+ <button type="button" onclick="toggleEyeId('soc_cred_${i}')">👁️</button></div>
+ <label><input type="checkbox" id="soc_consent_${i}" ${r.consent?'checked':''} style="width:auto"> Destinatários autorizaram receber (obrigatório no WhatsApp)</label><br>
+ <button onclick="salvarRede(${i},'${esc(r.platform)}')">Salvar / conectar</button></div>`).join('')}`}
+async function salvarRede(i,platform){try{const d=await api('/api/redes-sociais',{method:'PUT',body:JSON.stringify({
+ platform,handle:$('soc_handle_'+i).value,credentials:$('soc_cred_'+i).value,consent:$('soc_consent_'+i).checked?1:0})});
+ toast(d.status);vRedes()}catch(e){toast(e.message)}}
+async function vProdutos(){$('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔎 Central inteligente de produtos e ofertas</h2>
+ <div class="bar"><input id="pq2" placeholder="Buscar produto" style="flex:1;min-width:160px">
+ <select id="pm2"><option value="">Marketplace</option>${MARKETS.map(m=>`<option>${m}</option>`).join('')}</select>
+ <input id="pc2" placeholder="Categoria"><select id="ps2"><option value="relevancia">Relevância</option><option value="preco">Menor preço</option>
+ <option value="desconto">Maior desconto</option><option value="comissao">Maior comissão</option><option value="popularidade">Popularidade</option><option value="avaliacao">Avaliação</option></select></div>
+ <div class="f2"><div><label>Preço máximo</label><input id="pmax" inputmode="decimal"></div>
+ <div><label>Desconto mínimo %</label><input id="pdisc" inputmode="decimal"></div>
+ <div><label>Comissão mínima %</label><input id="pcom" inputmode="decimal"></div>
+ <div><label>Avaliação mínima</label><input id="prat" inputmode="decimal"></div></div>
+ <button onclick="loadProdutos()">Buscar ofertas</button> <button class="navy" onclick="go('ofertas')">➕ Cadastrar produto</button></div>
+ <div id="pgrid2" class="grid"></div>`;loadProdutos()}
+async function loadProdutos(){const q=new URLSearchParams({q:$('pq2').value,marketplace:$('pm2').value,category:$('pc2').value,
+ max_price:dinheiro($('pmax').value),min_discount:dinheiro($('pdisc').value),min_commission:dinheiro($('pcom').value),
+ min_rating:dinheiro($('prat').value),sort:$('ps2').value});
+ try{const d=await api('/api/produtos?'+q);$('pgrid2').innerHTML=d.items.map(o=>`<article class="offer">
+ ${o.image_url?`<img src="${esc(o.image_url)}" alt="">`:''}<span class="tag">${esc(o.marketplace)}</span>
+ <span class="tag">${esc(o.stock_status)}</span><h3>${esc(o.title)}</h3><p>${esc(o.description||'')}</p>
+ <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
+ <p>${o.discount?o.discount+'% OFF · ':''}${o.commission_rate?'comissão '+o.commission_rate+'% ('+brl(o.estimated_commission)+' estimada) · ':''}
+ ${o.rating?'⭐ '+o.rating+' · ':''}${num(o.clicks)} clique(s)</p>
+ <div class="bar"><button onclick="divulgarProduto(${o.id})">📣 Divulgar agora</button>
+ <button class="sec" onclick="copiarLinkAfiliado(${o.id})">🔗 Gerar link</button>
+ <button class="navy" onclick="iaProduto(${o.id})">🤖 Criar anúncio com IA</button>
+ <button class="sec" onclick="favoritarProduto(${o.id})">${o.favorite?'⭐ Favorito':'☆ Favoritar'}</button>
+ <button class="sec" onclick="agendarProduto(${o.id})">🗓️ Agendar</button></div>
+ <small>${esc(o.affiliate_disclosure)}</small></article>`).join('')||'<p class="empty">Nenhum produto com esses filtros.</p>'}catch(e){toast(e.message)}}
+function copiarLinkAfiliado(id){const u=location.origin+'/ir/'+id;navigator.clipboard&&navigator.clipboard.writeText(u);toast('Link rastreável copiado: '+u)}
+async function favoritarProduto(id){try{await api('/api/produtos/'+id+'/favoritar',{method:'POST',body:'{}'});loadProdutos()}catch(e){toast(e.message)}}
+let produtoSelecionado=null;
+function divulgarProduto(id){produtoSelecionado=id;go('divulgar')}
+function agendarProduto(id){produtoSelecionado=id;go('agendamentos')}
+function iaProduto(id){produtoSelecionado=id;go('ia')}
+async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📣 Criar divulgação</h2>
+ <label>Produto</label><select id="pub_offer">${ofs.map(o=>`<option value="${o.id}" ${o.id===produtoSelecionado?'selected':''}>${esc(o.title)} — ${brl(o.price)}</option>`).join('')}</select>
+ <label>Canal</label><select id="pub_channel">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select>
+ <label>Texto (editável; vazio gera com dados reais)</label><textarea id="pub_text" rows="6"></textarea>
+ <label>Agendar para (opcional)</label><input id="pub_when" type="datetime-local">
+ <label>Campanha</label><input id="pub_campaign">
+ <div class="bar"><button onclick="criarPublicacao('aguardando aprovação')">Salvar para aprovar</button>
+ <button class="navy" onclick="criarPublicacao('agendada')">🗓️ Agendar publicação</button>
+ <button class="sec" onclick="go('ia')">🤖 Criar anúncio automaticamente</button></div>
+ <div id="pub_result"></div></div>`}
+async function criarPublicacao(status){try{const when=$('pub_when').value;
+ const d=await api('/api/publicacoes',{method:'POST',body:JSON.stringify({offer_id:Number($('pub_offer').value),
+ channel:$('pub_channel').value,content:$('pub_text').value,scheduled_at:when?new Date(when).toISOString():'',
+ campaign:$('pub_campaign').value,status})});
+ $('pub_result').innerHTML=`<p>✅ Publicação <b>${esc(d.status)}</b>. ${esc(d.aviso||'')}</p>
+ ${d.share_url?`<a href="${esc(d.share_url)}" target="_blank" rel="noopener"><button class="ok">Abrir compartilhamento manual</button></a>`:''}`;
+ }catch(e){toast(e.message)}}
+async function vAgendamentos(){let items=[];try{items=(await api('/api/publicacoes')).items}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🗓️ Agendamentos e histórico</h2>
+ <button onclick="go('divulgar')">➕ Nova divulgação</button></div>
+ ${items.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.title)} <span class="badge">${esc(r.status)}</span></h3>
+ <p><b>${esc(r.channel)}</b>${r.scheduled_at?' · '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</p>
+ <p style="white-space:pre-wrap">${esc(r.content)}</p>${r.error?`<p style="color:#b91c1c">${esc(r.error)}</p>`:''}
+ <div class="bar"><button class="ok sm" onclick="acaoPublicacao(${r.id},'aprovar')">Aprovar</button>
+ <button class="sec sm" onclick="acaoPublicacao(${r.id},'manual')">Manual assistida</button>
+ <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente')">Marcar publicada manualmente</button>
+ <button class="sec sm" onclick="acaoPublicacao(${r.id},'pausar')">Pausar</button>
+ <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar')">Cancelar</button></div></div>`).join('')||'<div class="card">Nenhuma publicação ainda.</div>'}`}
+async function acaoPublicacao(id,acao){try{await api('/api/publicacoes/'+id+'/acao',{method:'POST',body:JSON.stringify({acao})});vAgendamentos()}catch(e){toast(e.message)}}
+async function vIA(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🤖 Inteligência artificial de anúncios</h2>
+ <p>Usa somente preço, características e link reais cadastrados. Você visualiza, edita e aprova antes de publicar.</p>
+ <label>Produto</label><select id="ia_offer">${ofs.map(o=>`<option value="${o.id}" ${o.id===produtoSelecionado?'selected':''}>${esc(o.title)}</option>`).join('')}</select>
+ <label>Canal</label><select id="ia_channel">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select>
+ <button onclick="gerarIA()" style="font-size:17px">🤖 CRIAR ANÚNCIO AUTOMATICAMENTE</button>
+ <div id="ia_result"></div></div>`}
+async function gerarIA(){try{const d=await api('/api/ia/anuncio',{method:'POST',body:JSON.stringify({
+ offer_id:Number($('ia_offer').value),channel:$('ia_channel').value})});
+ $('ia_result').innerHTML=`<label>Texto / legenda editável</label><textarea id="ia_text" rows="8">${esc(d.legenda)}</textarea>
+ <label>Roteiro de vídeo</label><textarea rows="4">${esc(d.roteiro_video)}</textarea>
+ <label>Carrossel</label><textarea rows="4">${esc(d.carrossel.join('\n'))}</textarea>
+ <div style="max-width:360px">${d.banner_svg}</div><p><small>${esc(d.fonte)} Uso no mês: ${d.uso_mes}/${d.limite_mes}.</small></p>
+ <button class="ok" onclick="aprovarIA()">Aprovar e criar divulgação</button>`}catch(e){toast(e.message)}}
+async function aprovarIA(){produtoSelecionado=Number($('ia_offer').value);await go('divulgar');
+ setTimeout(()=>{if($('pub_text'))$('pub_text').value=$('ia_text')?.value||''},50)}
+async function vPiloto(){let d={};try{d=await api('/api/piloto-automatico')}catch(e){toast(e.message)}
+ const check=(name,vals,sel)=>vals.map(v=>`<label style="display:inline-block;margin:4px 10px 4px 0"><input type="checkbox" class="${name}" value="${esc(v)}" ${(sel||[]).includes(v)?'checked':''} style="width:auto"> ${esc(v)}</label>`).join('');
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">✈️ PILOTO AUTOMÁTICO</h2>
+ <p>Busca nas suas ofertas autorizadas, cria conteúdo e organiza a fila sem duplicar. Publicação externa só com conexão oficial aprovada; com aprovação manual, nada sai sem você aprovar.</p>
+ <label><input type="checkbox" id="ap_enabled" ${d.enabled?'checked':''} style="width:auto"> Ativar piloto automático</label><br>
+ <label><input type="checkbox" id="ap_paused" ${d.paused?'checked':''} style="width:auto"> Pausado</label>
+ <h3>Marketplaces</h3>${check('ap_market',MARKETS,d.marketplaces)}
+ <h3>Redes sociais</h3>${check('ap_channel',SOCIALS,d.channels)}
+ <label>Categorias (separadas por vírgula)</label><input id="ap_cats" value="${esc((d.categories||[]).join(', '))}">
+ <div class="f2"><div><label>Comissão mínima %</label><input id="ap_min" value="${d.min_commission||0}"></div>
+ <div><label>Publicações por dia</label><input id="ap_day" type="number" value="${d.per_day||3}"></div>
+ <div><label>Horários (ex.: 09:00,15:00,19:00)</label><input id="ap_times" value="${esc((d.times||[]).join(','))}"></div>
+ <div><label>Intervalo mínimo (minutos)</label><input id="ap_interval" type="number" value="${d.interval_minutes||180}"></div>
+ <div><label>Limite de orçamento (R$)</label><input id="ap_budget" value="${d.budget_limit||0}"></div>
+ <div><label>Aprovação</label><select id="ap_approval"><option value="manual" ${d.approval!=='automatica'?'selected':''}>Manual</option>
+ <option value="automatica" ${d.approval==='automatica'?'selected':''}>Automática (só canal conectado)</option></select></div></div>
+ <div class="bar"><button class="ok" onclick="salvarPiloto()">Salvar piloto</button>
+ <button class="navy" onclick="executarPiloto()">Executar agora</button>
+ <button style="background:#dc2626" onclick="pausarTudo()">⏸️ Pausar todas as automações</button></div>
+ <p><small>Última execução: ${d.last_run?new Date(d.last_run).toLocaleString('pt-BR'):'nunca'}. No servidor gratuito que dorme, a tarefa roda ao acordar; produção sempre ligada exige plano pago.</small></p></div>`}
+async function salvarPiloto(){const vals=c=>[...document.querySelectorAll('.'+c+':checked')].map(x=>x.value);
+ try{await api('/api/piloto-automatico',{method:'PUT',body:JSON.stringify({enabled:$('ap_enabled').checked?1:0,
+ paused:$('ap_paused').checked?1:0,marketplaces:vals('ap_market'),channels:vals('ap_channel'),
+ categories:$('ap_cats').value.split(',').map(x=>x.trim()).filter(Boolean),min_commission:dinheiro($('ap_min').value),
+ per_day:Number($('ap_day').value),times:$('ap_times').value.split(',').map(x=>x.trim()),interval_minutes:Number($('ap_interval').value),
+ budget_limit:dinheiro($('ap_budget').value),approval:$('ap_approval').value})});toast('Piloto salvo ✅')}catch(e){toast(e.message)}}
+async function executarPiloto(){await salvarPiloto();try{const d=await api('/api/piloto-automatico/executar',{method:'POST',body:'{}'});
+ toast(d.criadas+' publicação(ões) na fila. '+d.motivo);go('agendamentos')}catch(e){toast(e.message)}}
+async function pausarTudo(){try{const d=await api('/api/piloto-automatico/pausar-tudo',{method:'POST',body:'{}'});
+ toast('Automações pausadas: '+d.publicacoes_pausadas);vPiloto()}catch(e){toast(e.message)}}
+async function vCampanhas(){let d={items:[],integracoes:[]};try{d=await api('/api/campanhas')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📣 Campanhas orgânicas e pagas</h2>
+ ${d.integracoes.map(x=>`<p>${statusBadge(x.semaforo)} <b>${esc(x.nome)}</b> — ${esc(x.status)}</p>`).join('')}
+ <p><small>Nenhuma campanha paga inicia sem autorização expressa.</small></p>
+ <label>Nome</label><input id="cp_name"><div class="f2"><div><label>Canal</label><select id="cp_channel">
+ <option>Orgânico</option><option>Meta Ads</option><option>Google Ads</option><option>TikTok Ads</option></select></div>
+ <div><label>Tipo</label><select id="cp_kind"><option>orgânica</option><option>paga</option></select></div>
+ <div><label>Orçamento</label><input id="cp_budget"></div><div><label>Investido</label><input id="cp_spent"></div>
+ <div><label>Cliques</label><input id="cp_clicks" type="number"></div><div><label>Conversões (R$ confirmado)</label><input id="cp_conv"></div></div>
+ <label><input type="checkbox" id="cp_auth" style="width:auto"> Autorizo expressamente campanha paga</label><br>
+ <button onclick="criarCampanha()">Salvar campanha</button></div>
+ ${d.items.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.name)} <span class="badge">${esc(r.status)}</span></h3>
+ <p>${esc(r.channel)} · orçamento ${brl(r.budget)} · investido ${brl(r.spent)} · ${num(r.clicks)} cliques · CPC ${r.cpc==null?'—':brl(r.cpc)} · ROI ${r.roi_percent==null?'—':r.roi_percent+'%'}</p></div>`).join('')}`}
+async function criarCampanha(){try{await api('/api/campanhas',{method:'POST',body:JSON.stringify({name:$('cp_name').value,
+ channel:$('cp_channel').value,kind:$('cp_kind').value,budget:dinheiro($('cp_budget').value),spent:dinheiro($('cp_spent').value),
+ clicks:Number($('cp_clicks').value||0),conversions:dinheiro($('cp_conv').value),authorized:$('cp_auth').checked?1:0,
+ status:'rascunho',source:'manual'})});toast('Campanha salva ✅');vCampanhas()}catch(e){toast(e.message)}}
+async function vFinanceiro(){let d={resumo:{},items:[]};try{d=await api('/api/financeiro-v2')}catch(e){toast(e.message)}
+ const r=d.resumo||{};
+ $('view').innerHTML=`<div class="kpis">${[['⏳ Pendentes',brl(r.comissoes_pendentes)],['✅ Aprovadas',brl(r.comissoes_aprovadas)],
+ ['💰 Recebidas',brl(r.comissoes_recebidas)],['❌ Canceladas',brl(r.comissoes_canceladas)],['🧾 Despesas',brl(r.despesas)],
+ ['📈 Resultado líquido',brl(r.resultado_liquido)]].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
+ <div class="card"><h3 style="margin-top:0">Exportar e importar relatórios oficiais</h3><div class="bar">
+ <button onclick="downloadAuth('/api/financeiro/exportar?formato=pdf','central-financeiro.pdf')">📄 PDF</button>
+ <button class="navy" onclick="downloadAuth('/api/financeiro/exportar?formato=xlsx','central-financeiro.xlsx')">📊 Excel</button>
+ <button class="sec" onclick="downloadAuth('/api/financeiro/exportar?formato=csv','central-financeiro.csv')">CSV</button></div>
+ <label>Importar CSV do parceiro</label><textarea id="fin_csv" rows="4" placeholder="description,marketplace,amount,status"></textarea>
+ <button onclick="importarFinanceiro()">Importar relatório</button></div>
+ <div class="card"><h3 style="margin-top:0">Lançar manualmente</h3>
+ <div class="f2"><div><label>Tipo</label><select id="f_kind"><option value="comissao">Comissão</option><option value="despesa">Despesa</option></select></div>
+ <div><label>Marketplace</label><select id="f_market"><option></option>${MARKETS.map(m=>`<option>${m}</option>`).join('')}</select></div></div>
+ <label>Descrição*</label><input id="f_desc"><div class="f2"><div><label>Valor*</label><input id="f_amount"></div>
+ <div><label>Situação</label><select id="f_status"><option>pendente</option><option>aprovada</option><option>recebida</option><option>cancelada</option><option>paga</option></select></div>
+ <div><label>Produto</label><input id="f_product"></div><div><label>Campanha</label><input id="f_campaign"></div></div>
+ <button onclick="addFinanceiro2()">Lançar identificado como manual</button></div>
+ <div class="card"><h3 style="margin-top:0">Por marketplace / produto / campanha</h3>
+ <p><b>Marketplace:</b> ${esc(JSON.stringify(d.por_marketplace||{}))}</p><p><b>Produto:</b> ${esc(JSON.stringify(d.por_produto||{}))}</p>
+ <p><b>Campanha:</b> ${esc(JSON.stringify(d.por_campanha||{}))}</p>
+ ${(d.items||[]).map(x=>`<p><b>${esc(x.description)}</b> · ${brl(x.amount)} <span class="badge">${esc(x.status)}</span> <small>${esc(x.source)}</small></p>`).join('')||'<p>Nenhum lançamento.</p>'}</div>`}
+async function importarFinanceiro(){try{const d=await api('/api/financeiro/importar',{method:'POST',body:JSON.stringify({csv:$('fin_csv').value})});
+ toast(d.criados+' lançamento(s) importados.');vFinanceiro()}catch(e){toast(e.message)}}
+async function addFinanceiro2(){try{await api('/api/financeiro',{method:'POST',body:JSON.stringify({kind:$('f_kind').value,
+ marketplace:$('f_market').value,description:$('f_desc').value,amount:dinheiro($('f_amount').value),status:$('f_status').value,
+ source:'manual',product:$('f_product').value,campaign:$('f_campaign').value})});toast('Lançado ✅');vFinanceiro()}catch(e){toast(e.message)}}
+async function vAnalise(){let d={};try{d=await api('/api/analise-inteligente')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📊 Análise inteligente</h2>
+ <h3>Produtos com mais cliques</h3>${(d.melhores_produtos||[]).map(x=>`<p><b>${esc(x.title)}</b> — ${num(x.cliques)} clique(s)</p>`).join('')||'<p>Sem dados ainda.</p>'}
+ <h3>Recomendações</h3>${(d.recomendacoes||[]).map(x=>`<p>• ${esc(x)}</p>`).join('')}
+ <h3>Relatórios</h3><p>Diário: ${esc(d.relatorios?.diario||'')}<br>Semanal: ${esc(d.relatorios?.semanal||'')}<br>Mensal: ${esc(d.relatorios?.mensal||'')}</p></div>`}
+async function vPlano(){let d={planos:{}};try{d=await api('/api/planos')}catch(e){toast(e.message)}
+ const nomes={basico:'Plano Básico',profissional:'Plano Profissional',premium:'Plano Premium'};
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">💳 Planos da Central de Ofertas</h2>
+ ${d.demo?`<p>🧪 DEMO de 14 dias${me.dias_restantes!=null?' — faltam '+me.dias_restantes+' dia(s)':''}. Valores aparecem ao concluir o teste.</p>`:''}
+ ${Object.entries(d.planos||{}).map(([k,v])=>`<div class="card"><h3 style="margin-top:0">${esc(nomes[k]||k)}</h3>
+ <p>${v==null?'Valor aparece ao concluir o DEMO':brl(v)+'/mês'} · até ${d.limites?.[k]?.ofertas||''} ofertas · ${d.limites?.[k]?.publicacoes_dia||''} publicações/dia · ${d.limites?.[k]?.ia_mes||''} usos de IA/mês</p>
+ <div class="bar"><select id="cycle_${k}"><option>mensal</option><option>anual</option></select>
+ <select id="method_${k}"><option>Pix</option><option>boleto</option><option>cartão</option></select>
+ <button onclick="assinar('${k}')">Assinar</button></div></div>`).join('')}
+ <p><small>${esc(d.aviso||'')}</small></p></div>`}
+async function assinar(plan){try{const d=await api('/api/assinatura',{method:'POST',body:JSON.stringify({plan,
+ cycle:$('cycle_'+plan).value,method:$('method_'+plan).value})});alert(d.aviso)}catch(e){toast(e.message)}}
+async function vAjuda(){let d={topicos:[]};try{d=await api('/api/ajuda')}catch(e){}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🎓 ${esc(d.titulo||'Central de ajuda')}</h2>
+ <p>${esc(d.aviso||'')}</p><button class="ok" onclick="go('comecar')">🚀 Abrir assistente passo a passo</button></div>
+ ${(d.topicos||[]).map(x=>`<div class="card"><h3 style="margin-top:0">${esc(x.titulo)}</h3><p>${esc(x.texto)}</p></div>`).join('')}`}
+async function vAdmin(){let d={items:[]},st={};try{d=await api('/api-admin/clientes');st=await api('/api/status-v2')}catch(e){toast(e.message)}
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🛠️ Painel administrativo geral</h2>
+ <h3>Status 2.0</h3><p>🟢 ${(st.verde||[]).map(esc).join(' · ')}</p><p>🟡 ${(st.amarelo||[]).map(esc).join(' · ')}</p>
+ <p>🔴 ${(st.vermelho||[]).length?(st.vermelho||[]).map(esc).join(' · '):'nenhum item interno pendente'}</p></div>
+ ${d.items.map(u=>`<div class="card"><h3 style="margin-top:0">${esc(u.empresa||u.nome||u.email)}</h3>
+ <p>${esc(u.nome||'')} · ${esc(u.email||'')} · ${esc(u.whatsapp||'')} · plano ${esc(u.plano)} · ${num(u.ofertas)} oferta(s) · ${u.ativo?'ativo':'bloqueado'}</p>
+ <div class="bar"><button class="sec sm" onclick="acaoCliente(${u.id},'${u.ativo?'bloquear':'desbloquear'}')">${u.ativo?'Bloquear':'Desbloquear'}</button>
+ <button class="navy sm" onclick="acaoCliente(${u.id},'estender14')">+14 dias</button></div></div>`).join('')||'<div class="card">Nenhum cliente ainda.</div>'}`}
+async function acaoCliente(id,acao){try{await api('/api-admin/clientes/'+id+'/acao',{method:'POST',body:JSON.stringify({acao})});vAdmin()}catch(e){toast(e.message)}}
+function toggleDark(){const on=document.documentElement.dataset.dark==='1';document.documentElement.dataset.dark=on?'':'1';localStorage.setItem('central_dark',on?'':'1')}
+if(localStorage.getItem('central_dark')==='1')document.documentElement.dataset.dark='1';
+
 /* Entrar com digital/rosto (WebAuthn, padrão linha PRO): a biometria
    fica só neste aparelho; o sistema guarda só a chave pública. */
 function passkeySupported(){return !!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials&&navigator.credentials.create&&navigator.credentials.get)}
