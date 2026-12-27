@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.0'
+ assert c.get('/health').json()['versao']=='2.4.1'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.1'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -469,3 +469,19 @@ def test_divulgar_todos_uma_vez():
   json={'channel':'RedeX'}).status_code==400
  html=c.get('/').text
  assert 'Divulgar TODOS de uma vez' in html and 'GERAR ANÚNCIOS DE TODOS E AGENDAR' in html
+
+def test_botao_ia_descricao_divulgacao():
+ # captura: campo de texto vazio; botao IA colado na descricao preenche automatico
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ assert r.status_code==200,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ o=c.post('/api/ofertas',headers=h,json={'title':'Kit Caipirinha 7 Pecas','price':71.01,
+  'marketplace':'Mercado Livre','commission_rate':10,
+  'affiliate_url':'https://meli.la/kitcaipirinha'}).json()
+ d=c.post('/api/ia/anuncio',headers=h,json={'offer_id':o['id'],'channel':'Instagram'})
+ assert d.status_code==200 and 'Kit Caipirinha' in d.json()['legenda']
+ assert '71' in d.json()['legenda'] and '#ofertas' in d.json()['legenda']
+ html=c.get('/').text
+ assert 'IA — PREENCHER DESCRIÇÃO AUTOMATICAMENTE' in html
+ assert 'preencherDescricaoIA()' in html and "$('pub_text').value=d.legenda" in html
+ assert html.index('pub_ia_btn')<html.index('id="pub_text"')

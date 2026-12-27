@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.4.0 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.4.1 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -149,3 +149,7 @@ ou no horário marcado. Produto já na fila do mesmo canal não duplica;
 excedente do limite de publicações/dia do plano vai para os dias seguintes.
 Status honesto: agendada só com rede oficial conectada; senão aguardando
 aprovação para compartilhar manualmente em Agendamentos.
+
+## Botão IA na descrição 2.4.1
+
+Em Criar divulgação, logo acima do campo de descrição, o botão **🤖 IA — PREENCHER DESCRIÇÃO AUTOMATICAMENTE** gera o texto do produto e canal selecionados (preço real, marketplace, hashtags e identificação de link de afiliado) e preenche o campo na hora, editável, sem sair da tela.

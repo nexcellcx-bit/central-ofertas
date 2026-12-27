@@ -86,7 +86,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.1</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -105,7 +105,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.1</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -660,7 +660,9 @@ async function vDivulgar(){let ofs=[];try{ofs=(await api('/api/produtos')).items
  <div class="card"><h2 style="margin-top:0">📣 Criar divulgação de um produto</h2>
  <label>Produto</label><select id="pub_offer">${ofs.map(o=>`<option value="${o.id}" ${o.id===produtoSelecionado?'selected':''}>${esc(o.title)} — ${brl(o.price)}</option>`).join('')}</select>
  <label>Canal</label><select id="pub_channel">${SOCIALS.map(x=>`<option>${x}</option>`).join('')}</select>
- <label>Texto (editável; vazio gera com dados reais)</label><textarea id="pub_text" rows="6"></textarea>
+ <label>Descrição / texto do anúncio</label>
+ <button type="button" id="pub_ia_btn" onclick="preencherDescricaoIA()" style="width:100%;font-size:17px;padding:14px;margin:4px 0 8px">🤖 IA — PREENCHER DESCRIÇÃO AUTOMATICAMENTE</button>
+ <textarea id="pub_text" rows="6" placeholder="Toque no botão IA acima e a descrição aparece aqui, pronta para editar."></textarea>
  <label>Agendar para (opcional)</label><input id="pub_when" type="datetime-local">
  <label>Campanha</label><input id="pub_campaign">
  <div class="bar"><button onclick="criarPublicacao('aguardando aprovação')">Salvar para aprovar</button>
@@ -711,8 +713,17 @@ async function gerarIA(){try{const d=await api('/api/ia/anuncio',{method:'POST',
  <label>Carrossel</label><textarea rows="4">${esc(d.carrossel.join('\n'))}</textarea>
  <div style="max-width:360px">${d.banner_svg}</div><p><small>${esc(d.fonte)} Uso no mês: ${d.uso_mes}/${d.limite_mes}.</small></p>
  <button class="ok" onclick="aprovarIA()">Aprovar e criar divulgação</button>`}catch(e){toast(e.message)}}
-async function aprovarIA(){produtoSelecionado=Number($('ia_offer').value);await go('divulgar');
- setTimeout(()=>{if($('pub_text'))$('pub_text').value=$('ia_text')?.value||''},50)}
+async function aprovarIA(){const texto=$('ia_text')?.value||'';produtoSelecionado=Number($('ia_offer').value);await go('divulgar');
+ if($('pub_text'))$('pub_text').value=texto}
+async function preencherDescricaoIA(){const btn=$('pub_ia_btn');const oferta=$('pub_offer')?.value;
+ if(!oferta){toast('Cadastre um produto primeiro');return}
+ if(btn){btn.disabled=true;btn.textContent='⏳ IA gerando a descrição...'}
+ try{const d=await api('/api/ia/anuncio',{method:'POST',body:JSON.stringify({
+  offer_id:Number(oferta),channel:$('pub_channel').value})});
+  $('pub_text').value=d.legenda||d.texto||'';$('pub_text').focus();
+  toast('✅ Descrição preenchida pela IA. Confira e salve/agende.')}
+ catch(e){toast(e.message)}
+ finally{if(btn){btn.disabled=false;btn.textContent='🤖 IA — PREENCHER DESCRIÇÃO AUTOMATICAMENTE'}}}
 async function vPiloto(){let d={};try{d=await api('/api/piloto-automatico')}catch(e){toast(e.message)}
  const check=(name,vals,sel)=>vals.map(v=>`<label style="display:inline-block;margin:4px 10px 4px 0"><input type="checkbox" class="${name}" value="${esc(v)}" ${(sel||[]).includes(v)?'checked':''} style="width:auto"> ${esc(v)}</label>`).join('');
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">✈️ PILOTO AUTOMÁTICO</h2>
