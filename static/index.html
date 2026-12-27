@@ -77,7 +77,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.2.2</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.2.3</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -96,7 +96,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <div class="logo">🏷️ IDEIA <span>TECNOLOGIA</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.2.2</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.2.3</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -232,7 +232,7 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
   <button onclick="addOffer()" style="margin-top:10px">💾 Salvar na vitrine</button></div>
  <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>
-   <h3>${esc(o.title)}</h3><div class="price">${brl(o.price)}</div>
+   <h3>${esc(o.title)}</h3>${o.old_price?`<div class="old">${brl(o.old_price)}</div>`:''}<div class="price">${brl(o.price)}</div>
    <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
    <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
    <button class="sec sm" onclick="delOffer(${o.id})">🗑️ Excluir</button></article>`).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}</div>`}

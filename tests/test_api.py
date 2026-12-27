@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.2.1'
+ assert c.get('/health').json()['versao']=='2.2.3'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.1'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.3'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -276,3 +276,26 @@ def test_importar_link_preco_formatos_pagina_social(monkeypatch):
  oferta={k:x[k] for k in ('title','description','category','marketplace','price','old_price','freight','coupon','image_url','affiliate_url','rating','sales_count','stock_status','external_id','source')}
  oferta['commission_rate']=12
  assert c.post('/api/ofertas',headers=h,json=oferta).status_code==201
+
+
+def test_preco_invertido_titulo_sem_preco(monkeypatch):
+ # Regressão 27/12 15:13: salvou título "... - R$ 289,99" e verde R$ 899,00.
+ import app.main as main
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ html='''<html><head><meta property="og:title" content="Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Peças Easy - Carbono - R$ 289,99">
+ <meta property="og:image" content="https://http2.mlstatic.com/D_NQ_NP_960612-MLB3904474987_1.jpg"></head>
+ <body><script>window.__PRELOADED_STATE__={"item_id":"MLB3904474987","price":{"amount":899},"original_price":{"amount":899.99}};</script></body></html>'''
+ monkeypatch.setattr(main,'_resolver_link_ml',lambda url:('https://www.mercadolivre.com.br/social/afiliado',html))
+ monkeypatch.setattr(main,'_json_ml',lambda caminho:None)
+ x=c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://meli.la/25zwXtC'}).json()
+ assert x['title']=='Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Peças Easy - Carbono',x
+ assert x['price']==289.99 and x['old_price']==899.99,x
+ oferta={k:x[k] for k in ('title','description','category','marketplace','price','old_price','freight','coupon','image_url','affiliate_url','rating','sales_count','stock_status','external_id','source')}
+ oferta['commission_rate']=12
+ salva=c.post('/api/ofertas',headers=h,json=oferta).json()
+ assert salva['price']==289.99 and salva['old_price']==899.99 and 'R$' not in salva['title']
+ assert salva['group_key'].endswith('carbono') and '289' not in salva['group_key']
+ # Mesmo se o formulário mandar invertido, o servidor corrige ao salvar.
+ invertida=dict(oferta,title=oferta['title']+' - R$ 289,99',price=899,old_price=899.99,external_id='MLB3904474987-invertida')
+ corrigida=c.post('/api/ofertas',headers=h,json=invertida).json()
+ assert corrigida['price']==289.99 and corrigida['old_price']==899.99 and 'R$' not in corrigida['title']

@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.2.2 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.2.3 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -55,7 +55,7 @@ pelo total com frete e fila persistente no banco com recuperação após
 reinício e horários America/Fortaleza. Integração automática só com
 credenciais/aprovação oficiais; sem isso, link e compartilhamento manuais.
 
-## Importação pelo link 2.2.2
+## Importação pelo link 2.2.3
 Em Minhas ofertas, colar link oficial Mercado Livre (`meli.la` ou
 `mercadolivre.com.br`) preenche automaticamente produto, descrição,
 categoria, preço, preço antigo, foto, disponibilidade e ID externo, sem
@@ -69,3 +69,9 @@ final, a importação também lê ID, título, preço, preço antigo, categoria 
 avaliação do estado público embutido na página e mescla com a API. O botão
 Salvar tenta importar de novo se título/preço estiverem vazios e aponta o
 campo exato que faltou, sem bloquear com mensagem genérica.
+
+Correção 2.2.3: título importado não guarda o preço no nome; quando a página
+social traz o preço atual no título (ex.: "- R$ 289,99") e o preço cheio no
+campo de preço, o atual fica em verde e o cheio vira preço antigo riscado.
+A oferta já salva das panelas Brinox é corrigida na abertura do sistema
+(atual R$ 289,99, antigo R$ 899,99), sem duplicar nem apagar cliques.

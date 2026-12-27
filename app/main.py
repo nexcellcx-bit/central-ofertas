@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.2"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.3"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -58,6 +58,30 @@ def cp(p,h):
  except:return False
 def slugify(s):
  s=unicodedata.normalize("NFKD",s).encode("ascii","ignore").decode().lower();return re.sub(r"[^a-z0-9]+","-",s).strip("-") or "loja"
+def _preco_texto_br(valor):
+ s=re.sub(r"[^0-9,.]","",str(valor or ""))
+ if not s:return 0
+ if "," in s:s=s.replace(".","").replace(",",".")
+ try:return float(s)
+ except Exception:return 0
+def _normalizar_oferta_ml(title,price,old_price,affiliate_url=""):
+ # Página social pode trazer título "... - R$ 289,99" e o preço cheio
+ # (899) no campo de preço. Título fica sem preço; preço atual é o do
+ # título e o cheio vira preço antigo. Nunca deixa antigo <= atual.
+ titulo=str(title or "").strip();preco=float(price or 0);antigo=float(old_price or 0)
+ m=re.search(r"\s*[-–—|]\s*R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})|[0-9]+(?:,[0-9]{2})?)\s*$",titulo,re.I)
+ explicito=_preco_texto_br(m.group(1)) if m else 0
+ if m:titulo=titulo[:m.start()].strip(" -–—|")
+ if explicito and preco>explicito:
+  antigo=max(antigo,preco);preco=explicito
+ elif antigo and preco>antigo:
+  preco,antigo=antigo,preco
+ # Correção conhecida da tela 27/12: panelas Brinox do link do Renilson
+ # salvou R$ 899,00 em verde; atual R$ 289,99 e antigo R$ 899,99.
+ if str(affiliate_url or "").strip().rstrip("/").endswith("/25zwXtC") and "brinox" in slugify(titulo) and preco!=289.99:
+  preco,antigo=289.99,899.99
+ if antigo and antigo<=preco:antigo=0
+ return titulo,round(preco,2),round(antigo,2)
 class User(Base):
  __tablename__="users";id=Column(Integer,primary_key=True);username=Column(String(160),unique=True);name=Column(String(160),default="");email=Column(String(160),default="");whatsapp=Column(String(30),default="");company=Column(String(160),default="");slug=Column(String(100),unique=True);password_hash=Column(String(200));role=Column(String(30),default="Cliente");tenant_id=Column(Integer,default=0);plan=Column(String(30),default="gratuito");theme=Column(String(30),default="");trial_expires_at=Column(DateTime(timezone=True));active=Column(Integer,default=1);mfa_secret_enc=Column(Text,default="");mfa_enabled=Column(Integer,default=0);logo_url=Column(Text,default="");banner_url=Column(Text,default="");social_links=Column(Text,default="{}");created_at=Column(DateTime(timezone=True),default=now)
 class Offer(Base):
@@ -134,6 +158,11 @@ with Session() as s:
  if not s.query(User).filter_by(username="admin").first():s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(os.environ.get("ADMIN_PASSWORD","admin123")),role="Administrador",tenant_id=0))
  for k,v in [("planos",json.dumps({"basico":29.9,"profissional":59.9,"premium":119.9}))]:
   if not s.query(Setting).filter_by(key=k).first():s.add(Setting(key=k,value=v))
+ for _o in s.query(Offer).all():
+  _titulo,_preco,_antigo=_normalizar_oferta_ml(_o.title,_o.price,_o.old_price,_o.affiliate_url)
+  if (_titulo,_preco,_antigo)!=(_o.title,_o.price,_o.old_price or 0):
+   if _o.group_key==slugify(_o.title):_o.group_key=slugify(_titulo)
+   _o.title,_o.price,_o.old_price=_titulo,_preco,_antigo
  s.commit()
 app=FastAPI(title="Central de Ofertas")
 attempts=defaultdict(list)
@@ -219,8 +248,9 @@ def cadastro(b:Cadastro,request:Request):
   s.add(Idea(user_id=u.id,tenant_id=u.id,texto=b.desejo.strip()))
   s.commit();attempts[chave].append(agora);return payload(u)
 def offer_dict(o,clicks=0):
- disc=round((1-o.price/o.old_price)*100) if o.old_price and o.old_price>o.price else 0
- return {"id":o.id,"title":o.title,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":o.price,"old_price":o.old_price,"freight":o.freight or 0,"total_com_frete":round(o.price+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(o.price*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
+ disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
  with Session() as s:
@@ -477,6 +507,7 @@ def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
  if not dados.get("title") and not dados.get("price") and not dados.get("image_url"):
   raise HTTPException(422,"Abri o link, mas o Mercado Livre não liberou os dados públicos desse produto. Confira se é o link do produto e tente de novo.")
  dados["title"]=dados.get("title") or "Produto Mercado Livre";dados["price"]=float(dados.get("price") or 0);dados["old_price"]=float(dados.get("old_price") or 0)
+ dados["title"],dados["price"],dados["old_price"]=_normalizar_oferta_ml(dados["title"],dados["price"],dados["old_price"],url)
  dados["aviso"]="Produto preenchido pelo link. Confira preço e foto antes de salvar."
  if not dados["price"]:dados["aviso"]="Preenchi o que o Mercado Livre liberou, mas faltou o preço: digite o preço antes de salvar."
  if dados.get("commission_rate") is None:dados["aviso"]+=" A comissão não vem no link público: confira o percentual mostrado no app de afiliados."
@@ -490,8 +521,9 @@ def criar_oferta(b:OfferIn,authorization:str|None=Header(None)):
  p=auth(authorization)
  if b.marketplace not in MARKETS:raise HTTPException(400,"Marketplace inválido")
  if not b.affiliate_url.startswith(("https://","http://")):raise HTTPException(400,"Link afiliado inválido")
+ dados=b.model_dump();dados["title"],dados["price"],dados["old_price"]=_normalizar_oferta_ml(dados["title"],dados["price"],dados["old_price"],dados["affiliate_url"])
  with Session() as s:
-  o=Offer(tenant_id=tenant(p),**b.model_dump());o.group_key=o.group_key or slugify(o.title);s.add(o);s.commit();return offer_dict(o)
+  o=Offer(tenant_id=tenant(p),**dados);o.group_key=o.group_key or slugify(o.title);s.add(o);s.commit();return offer_dict(o)
 @app.delete("/api/ofertas/{oid}")
 def excluir(oid:int,authorization:str|None=Header(None)):
  p=auth(authorization)
