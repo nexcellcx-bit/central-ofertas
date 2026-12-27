@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.2.0'
+ assert c.get('/health').json()['versao']=='2.2.1'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.1'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -218,3 +218,26 @@ def test_importar_link_mercado_livre_automatico(monkeypatch):
  html=c.get('/').text
  for trecho in ['Cole o link de afiliado e preenche sozinho','Preencher automaticamente','importarLinkOferta','Salvar na vitrine','o_preview']:
   assert trecho in html,trecho
+
+
+def test_importar_link_html_sem_id_na_url(monkeypatch):
+ # Regressão da tela do Renilson: foto preenchia, mas Salvar bloqueava
+ # porque título/preço não vinham quando a URL final não tinha MLB.
+ import app.main as main
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ html='''<html><head><meta property="og:image" content="https://http2.mlstatic.com/D_NQ_NP_960612-MLB112233445566_1.jpg"></head>
+ <body><script>window.__PRELOADED_STATE__={"item_id":"MLB112233445566","title":"Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Peças Easy","category_id":"MLB1234","price":{"value":289.99},"original_price":{"value":899.99},"rating_average":4.8};</script></body></html>'''
+ monkeypatch.setattr(main,'_resolver_link_ml',lambda url:('https://www.mercadolivre.com.br/social/afiliado?matt_word=oferta',html))
+ monkeypatch.setattr(main,'_json_ml',lambda caminho:({'name':'Panelas','path_from_root':[{'name':'Casa'},{'name':'Cozinha'},{'name':'Panelas'}]} if caminho=='/categories/MLB1234' else None))
+ d=c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://meli.la/25zwXtC'})
+ assert d.status_code==200,d.text
+ x=d.json()
+ assert x['title'].startswith('Brinox') and x['price']==289.99 and x['old_price']==899.99
+ assert x['category']=='Cozinha / Panelas' and x['external_id']=='MLB112233445566'
+ assert x['image_url'].endswith('_1.jpg') and x['affiliate_url']=='https://meli.la/25zwXtC'
+ oferta={k:x[k] for k in ('title','description','category','marketplace','price','old_price','freight','coupon','image_url','affiliate_url','rating','sales_count','stock_status','external_id','source')}
+ oferta['commission_rate']=12
+ assert c.post('/api/ofertas',headers=h,json=oferta).status_code==201
+ html_app=c.get('/').text
+ assert 'Faltou o preço do produto' in html_app and 'await importarLinkOferta()' in html_app
+ assert 'Cole o link e confira produto e preço antes de salvar' not in html_app

@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.2.0 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.2.1 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -55,7 +55,7 @@ pelo total com frete e fila persistente no banco com recuperação após
 reinício e horários America/Fortaleza. Integração automática só com
 credenciais/aprovação oficiais; sem isso, link e compartilhamento manuais.
 
-## Importação pelo link 2.2.0
+## Importação pelo link 2.2.1
 Em Minhas ofertas, colar link oficial Mercado Livre (`meli.la` ou
 `mercadolivre.com.br`) preenche automaticamente produto, descrição,
 categoria, preço, preço antigo, foto, disponibilidade e ID externo, sem
@@ -63,3 +63,9 @@ senha do marketplace e preservando o link de afiliado original. A comissão
 do afiliado não é publicada na página/API pública do produto; quando a fonte
 não informa o percentual, o campo fica para conferência com o valor mostrado
 no app de afiliados, sem inventar comissão.
+
+Correção 2.2.1: quando o link curto cai em página sem ID do anúncio na URL
+final, a importação também lê ID, título, preço, preço antigo, categoria e
+avaliação do estado público embutido na página e mescla com a API. O botão
+Salvar tenta importar de novo se título/preço estiverem vazios e aponta o
+campo exato que faltou, sem bloquear com mensagem genérica.
