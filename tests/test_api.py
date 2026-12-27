@@ -20,16 +20,16 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.2.5'
+ assert c.get('/health').json()['versao']=='2.2.6'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
-           'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
+           'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
   assert m in html,m
  assert 'localStorage.token' not in html
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.5'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.6'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -53,6 +53,9 @@ def test_fluxo():
  c.post('/api/financeiro',headers=h,json={'kind':'comissao','description':'manual','amount':10,'status':'pendente'})
  assert c.get('/api/financeiro',headers=h).json()['comissoes_pendentes']==10
  assert c.post('/api/minha-ideia',headers=h,json={'texto':'quero mudar cor do sistema'}).json()['tipo']=='ideia'
+ # chat do vendedor: Rafael responde divulgacao/importacao/comissao na hora
+ for q in ['Como divulgar meu produto?','Como importar produto pelo link?','Como sei minha comissão?']:
+  r=c.post('/api/minha-ideia',headers=h,json={'texto':q});assert r.json()['tipo']=='duvida' and len(r.json()['resposta'])>40
  # tema individual preservado
  assert c.put('/api/tema',headers=h,json={'theme':'verde'}).json()['theme']=='verde'
  assert c.get('/api/me',headers=h).json()['tema']=='verde'

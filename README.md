@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.2.5 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.2.6 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -83,3 +83,15 @@ Salvar o mesmo link de afiliado (ou o mesmo ID externo no mesmo marketplace)
 atualiza a oferta existente em vez de criar outra igual na vitrine. Na
 abertura, duplicadas antigas são mescladas em uma só, transferindo cliques,
 alertas e publicações para a oferta que fica.
+
+
+## Chat com Rafael 2.2.6
+
+Botão flutuante **💬 CHAT COM RAFAEL** e item no menu para o vendedor
+conversar com o Rafael: solicitar, pedir mudança na própria conta, anexar
+foto/print (+ 📎) e receber resposta na hora (divulgação, importar pelo
+link, comissão, uso do sistema). Tema individual claro ele faz só na conta
+de quem pediu; erro/bug é reparo automático sem autorização, com aviso ao
+administrador; mudança de formulário/programação/coisa diferente aguarda
+autorização do administrador Renilson, que vê e responde as conversas em
+**💬 Conversas dos vendedores**.

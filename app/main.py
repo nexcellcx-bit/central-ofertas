@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.5"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.6"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -833,7 +833,9 @@ def rafael(texto):
                    "sistema", "loja", "vitrine", "alerta", "preco", "tema",
                    "cor", "interface", "foto", "print", "anexo", "imagem",
                    "formulario", "erro", "bug", "reparo", "cadastro",
-                   "login", "senha", "plano", "demo", "teste")
+                   "login", "senha", "plano", "demo", "teste", "vendedor", "divulg",
+                   "link", "meli", "instagram", "whatsapp", "rede social",
+                   "alcancar", "pessoas", "anuncio", "vitrine")
     saudacao = t.strip() in ("oi", "ola", "bom dia", "boa tarde",
                              "boa noite", "oi rafael", "ola rafael",
                              "obrigado", "obrigada", "valeu")
@@ -898,6 +900,30 @@ def rafael(texto):
                 "conversa. Se puder, conte em qual tela aconteceu e o "
                 "que você fez antes — e pode mandar foto/print pelo "
                 "botão + 📎.", "reparo", None)
+    # vendedor: ajuda pratica de divulgacao, resposta na hora
+    if tem("como divulgar", "divulgar", "alcancar", "mais pessoas",
+           "redes sociais", "instagram", "whatsapp"):
+        return ("Para divulgar: salve o produto na vitrine, va em Criar "
+                "divulgacao, escolha o produto e o canal e toque em Criar "
+                "anuncio automaticamente. Depois compartilhe o link da "
+                "sua vitrine nos Reels/TikTok, status do WhatsApp, grupos "
+                "que permitem ofertas e na bio das redes. WhatsApp so "
+                "para quem autorizou receber. Anuncio pago so com "
+                "autorizacao do administrador Renilson.", "duvida", None)
+    if tem("importar", "colar o link", "link do produto", "meli.la",
+           "preencher automatico", "preenche sozinho"):
+        return ("Para importar sem digitar um por um: copie o link de "
+                "afiliado no app do marketplace, va em Minhas ofertas, "
+                "cole no campo 'Cole o link de afiliado e preenche "
+                "sozinho' e toque em Preencher automaticamente. Produto, "
+                "preco e foto preenchem sozinhos; confira e toque em "
+                "Salvar na vitrine.", "duvida", None)
+    if tem("comissao", "quanto ganho", "quanto vou ganhar"):
+        return ("A comissao e o percentual que o app do marketplace mostra "
+                "ao escolher o produto (ex.: 'Ganhe ate 12%'). Coloque esse "
+                "numero no campo Comissao estimada da oferta. Ela so vira "
+                "recebida depois que o marketplace confirma a venda, em "
+                "Meus ganhos.", "duvida", None)
     if tem("oferta", "produto", "cupom", "comparador", "marketplace",
            "afiliado", "clique", "comiss", "integra", "configur", "loja",
            "vitrine", "alerta", "cadastro", "login", "senha", "plano",
@@ -916,7 +942,7 @@ def rafael(texto):
                 "oficiais. Comissão só é recebida quando confirmada pelo "
                 "parceiro.", "duvida", None)
     if saudacao or tem("quem e voce", "seu nome"):
-        return ("Olá! Eu sou o Rafael. Posso tirar dúvidas de uso da "
+        return ("Olá! Eu sou o Rafael. Vendedor, pode falar comigo aqui: tiro dúvidas de uso da "
                 "Central de Ofertas, fazer na hora o tema individual da "
                 "sua conta e registrar ideias. Erro/bug é reparo "
                 "automático sem autorização; mudança de formulário/"
