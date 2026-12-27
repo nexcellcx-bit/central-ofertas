@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.1.0'
+ assert c.get('/health').json()['versao']=='2.2.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.1.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -188,3 +188,33 @@ def test_profissional_21_money_dedupe_painel():
  ints=c.get('/api/integracoes-v2',headers=h).json()['items']
  shein=[x for x in ints if x['marketplace']=='SHEIN'][0];assert shein['semaforo'] in ('vermelho','amarelo') and 'senha pessoal' in shein['solucao']
  redes=c.get('/api/redes-sociais',headers=h).json()['items'];assert len(redes)==8 and all(x['solucao'] for x in redes)
+
+
+def test_importar_link_mercado_livre_automatico(monkeypatch):
+ import app.main as main
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ assert c.post('/api/ofertas/importar-link',json={'url':'https://meli.la/25zwXtC'}).status_code==401
+ assert c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://example.com/produto'}).status_code==400
+ monkeypatch.setattr(main,'_resolver_link_ml',lambda url:('https://produto.mercadolivre.com.br/MLB-123456789-panelas-_JM',''))
+ def fake_json(caminho):
+  if caminho=='/items/MLB123456789':
+   return {'id':'MLB123456789','title':'Brinox - Jogo De Panelas Antiaderente Ceramic Life 6 Peças Easy - Carbono Cinza-escuro','price':289.99,'original_price':899.99,'category_id':'MLB1234','pictures':[{'secure_url':'https://http2.mlstatic.com/panelas.jpg'}],'available_quantity':10,'sold_quantity':1000,'attributes':[{'name':'Marca','value_name':'Brinox'}]}
+  if caminho=='/categories/MLB1234':
+   return {'name':'Panelas','path_from_root':[{'name':'Casa, Móveis e Decoração'},{'name':'Cozinha'},{'name':'Panelas'}]}
+  return None
+ monkeypatch.setattr(main,'_json_ml',fake_json)
+ d=c.post('/api/ofertas/importar-link',headers=h,json={'url':'https://meli.la/25zwXtC'})
+ assert d.status_code==200,d.text
+ x=d.json();assert x['title'].startswith('Brinox') and x['price']==289.99 and x['old_price']==899.99
+ assert x['image_url'].endswith('panelas.jpg') and x['category']=='Cozinha / Panelas'
+ assert x['affiliate_url']=='https://meli.la/25zwXtC' and x['commission_rate'] is None and 'comissão não vem' in x['aviso']
+ # salvar com a comissão conferida no app (12% da tela do Renilson) e ver na vitrine
+ oferta={k:x[k] for k in ('title','description','category','marketplace','price','old_price','freight','coupon','image_url','affiliate_url','rating','sales_count','stock_status','external_id','source')}
+ oferta['commission_rate']=12
+ assert c.post('/api/ofertas',headers=h,json=oferta).status_code==201
+ vitrine=c.get('/api/vitrine/loja-a').json()['ofertas']
+ salva=[o for o in vitrine if o['external_id']=='MLB123456789'][0]
+ assert salva['commission_rate']==12 and salva['estimated_commission']==34.8 and salva['image_url'].endswith('panelas.jpg')
+ html=c.get('/').text
+ for trecho in ['Cole o link de afiliado e preenche sozinho','Preencher automaticamente','importarLinkOferta','Salvar na vitrine','o_preview']:
+  assert trecho in html,trecho

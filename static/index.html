@@ -77,7 +77,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.1.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.2.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -96,7 +96,7 @@ html[data-dark="1"] body{background:#0b1220;color:#e5edf8}html[data-dark="1"] .c
   <div class="logo">🏷️ IDEIA <span>TECNOLOGIA</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.1.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.2.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -208,6 +208,12 @@ async function alerta(id){const c=prompt('Seu e-mail ou WhatsApp');if(!c)return;
  try{const d=await api('/api/alerta/'+id,{method:'POST',body:JSON.stringify({contact:c,target_price:dinheiro(p)})});alert(d.aviso)}catch(e){alert(e.message)}}
 async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🏷️ Nova oferta</h3>
+  <div style="background:#fff7e6;border:2px solid #f59e0b;border-radius:14px;padding:12px;margin-bottom:12px">
+  <label style="font-size:17px">⚡ Cole o link de afiliado e preenche sozinho</label>
+  <input id="o_link" placeholder="Cole aqui: https://meli.la/..." onpaste="setTimeout(importarLinkOferta,80)" oninput="agendarImportacaoLink()">
+  <button type="button" onclick="importarLinkOferta()" style="margin-top:8px">⚡ Preencher automaticamente</button>
+  <p id="o_import_status" aria-live="polite" style="margin:8px 0 0"><small>Produto, preço, foto e categoria vêm do Mercado Livre. Sem senha.</small></p>
+  <img id="o_preview" alt="Foto do produto importado" style="display:none;width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin-top:10px;background:#fff"></div>
   <label>Produto*</label><input id="o_title" placeholder="Nome do produto">
   <label>Descrição</label><input id="o_desc">
   <div class="f2"><div><label>Categoria</label><input id="o_cat" value="Geral"></div>
@@ -216,7 +222,6 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <div><label>Preço antigo (R$)</label><input id="o_old" inputmode="decimal" placeholder="129,90"></div></div>
   <div class="f2"><div><label>Frete (R$)</label><input id="o_freight" inputmode="decimal" placeholder="0,00"></div>
   <div><label>Cupom</label><input id="o_coupon" placeholder="IDEIA10"></div></div>
-  <label>Link oficial de afiliado*</label><input id="o_link" placeholder="https://...">
   <label>Foto (endereço da imagem)</label><input id="o_img" placeholder="https://...">
   <label>Grupo do comparador (mesmo produto em várias lojas)</label><input id="o_group" placeholder="ex.: fone-x">
   <div class="f2"><div><label>Comissão estimada %</label><input id="o_commission" inputmode="decimal" placeholder="10"></div>
@@ -225,19 +230,35 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <div><label>ID externo</label><input id="o_external"></div></div>
   <label><input type="checkbox" id="o_featured" style="width:auto"> ⭐ Destaque</label>
   <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
-  <button onclick="addOffer()" style="margin-top:10px">Adicionar oferta</button></div>
+  <button onclick="addOffer()" style="margin-top:10px">💾 Salvar na vitrine</button></div>
  <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>
    <h3>${esc(o.title)}</h3><div class="price">${brl(o.price)}</div>
    <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
    <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
    <button class="sec sm" onclick="delOffer(${o.id})">🗑️ Excluir</button></article>`).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}</div>`}
-async function addOffer(){try{await api('/api/ofertas',{method:'POST',body:JSON.stringify({
+
+let importacaoTimer=null,importandoLink=false,ultimoLinkImportado='',ofertaImportada=null;
+function agendarImportacaoLink(){clearTimeout(importacaoTimer);importacaoTimer=setTimeout(()=>{if($('o_link')&&$('o_link').value.trim()!==ultimoLinkImportado)importarLinkOferta()},700)}
+async function importarLinkOferta(){const campo=$('o_link');if(!campo||importandoLink)return;const url=campo.value.trim();if(!url)return;
+ if(!/^https:\/\/(meli\.la|www\.mercadolivre\.com\.br|mercadolivre\.com\.br|produto\.mercadolivre\.com\.br)\//i.test(url)){$('o_import_status').innerHTML='⚠️ Cole um link oficial do Mercado Livre (meli.la).';return}
+ importandoLink=true;const st=$('o_import_status');st.innerHTML='⏳ Buscando produto, preço, foto e categoria...';
+ try{const d=await api('/api/ofertas/importar-link',{method:'POST',body:JSON.stringify({url})});ofertaImportada=d;ultimoLinkImportado=url;
+  $('o_title').value=d.title||'';$('o_desc').value=d.description||'';$('o_cat').value=d.category||'Geral';$('o_market').value=d.marketplace||'Mercado Livre';
+  $('o_price').value=d.price?Number(d.price).toFixed(2).replace('.',','):'';$('o_old').value=d.old_price?Number(d.old_price).toFixed(2).replace('.',','):'';
+  $('o_freight').value=d.freight?Number(d.freight).toFixed(2).replace('.',','):'0,00';$('o_coupon').value=d.coupon||'';$('o_img').value=d.image_url||'';
+  if(d.commission_rate!=null)$('o_commission').value=String(d.commission_rate).replace('.',',');
+  $('o_rating').value=d.rating?String(d.rating).replace('.',','):'';$('o_stock').value=d.stock_status||'consultar';$('o_external').value=d.external_id||'';
+  const img=$('o_preview');if(d.image_url){img.src=d.image_url;img.style.display='block'}else img.style.display='none';
+  st.innerHTML='✅ '+esc(d.aviso||'Produto preenchido. Confira e salve na vitrine.');
+  if(d.commission_rate==null&&!$('o_commission').value)$('o_commission').focus();
+ }catch(e){st.innerHTML='⚠️ '+esc(e.message)}finally{importandoLink=false}}
+async function addOffer(){if(!$('o_title').value.trim()||!dinheiro($('o_price').value)||!$('o_link').value.trim()){toast('Cole o link e confira produto e preço antes de salvar.');return}try{await api('/api/ofertas',{method:'POST',body:JSON.stringify({
  title:$('o_title').value.trim(),description:$('o_desc').value.trim(),category:$('o_cat').value.trim()||'Geral',
  marketplace:$('o_market').value,price:dinheiro($('o_price').value),old_price:dinheiro($('o_old').value),
  freight:dinheiro($('o_freight').value),coupon:$('o_coupon').value.trim(),image_url:$('o_img').value.trim(),
  affiliate_url:$('o_link').value.trim(),group_key:$('o_group').value.trim(),
- featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0,commission_rate:dinheiro($('o_commission').value),rating:dinheiro($('o_rating').value),stock_status:$('o_stock').value,external_id:$('o_external').value.trim()})});
- toast('Oferta cadastrada ✅');vOfertas()}catch(e){toast(e.message)}}
+ featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0,commission_rate:dinheiro($('o_commission').value),rating:dinheiro($('o_rating').value),stock_status:$('o_stock').value,external_id:$('o_external').value.trim(),source:(ofertaImportada&&ofertaImportada.affiliate_url===$('o_link').value.trim())?'mercado-livre-link':'manual'})});
+ toast('Oferta salva na vitrine ✅');ofertaImportada=null;ultimoLinkImportado='';vOfertas()}catch(e){toast(e.message)}}
 async function delOffer(id){if(!confirm('Excluir esta oferta da vitrine?'))return;
  try{await api('/api/ofertas/'+id,{method:'DELETE'});toast('Oferta excluída.');vOfertas()}catch(e){toast(e.message)}}
 async function vVitrine(){$('view').innerHTML=`<div class="card"><div class="bar">

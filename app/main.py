@@ -1,8 +1,10 @@
 
 """IDEIA TECNOLOGIA Central de Ofertas etapa1. Integrações só credenciais oficiais, sem simular vendas/comissões."""
 import base64,csv,hashlib,hmac,io,json,math,os,re,secrets,struct,threading,time,unicodedata,zipfile
-from html import escape as hesc
-from urllib.parse import quote
+from html import escape as hesc,unescape as hunesc
+from urllib.error import HTTPError,URLError
+from urllib.parse import parse_qs,quote,urljoin,urlparse
+from urllib.request import Request as UrlRequest,urlopen
 from collections import defaultdict
 from datetime import datetime,timedelta,timezone
 from zoneinfo import ZoneInfo
@@ -13,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.1.0"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -157,6 +159,7 @@ def payload(u):
 class Login(BaseModel):username:str;password:str;mfa_code:str=""
 class Cadastro(BaseModel):nome:str;empresa:str;email:str;whatsapp:str;senha:str;repita_senha:str;desejo:str=""
 class OfferIn(BaseModel):title:str;description:str="";category:str="Geral";marketplace:str;price:float;old_price:float=0;freight:float=0;coupon:str="";image_url:str="";affiliate_url:str;group_key:str="";featured:int=0;flash:int=0;commission_rate:float=0;rating:float=0;sales_count:int=0;favorite:int=0;source:str="manual";external_id:str="";stock_status:str="disponível"
+class LinkImportIn(BaseModel):url:str=Field(max_length=2000)
 class AlertIn(BaseModel):contact:str;target_price:float
 class IntegrationIn(BaseModel):marketplace:str;affiliate_id:str="";credentials:str=""
 class FinanceIn(BaseModel):kind:str;marketplace:str="";description:str;amount:float;status:str="pendente";source:str="manual";campaign:str="";product:str=""
@@ -247,6 +250,151 @@ def alerta(offer_id:int,b:AlertIn):
   o=s.query(Offer).filter_by(id=offer_id).first()
   if not o:raise HTTPException(404,"Oferta não encontrada")
   s.add(Alert(tenant_id=o.tenant_id,offer_id=o.id,contact=b.contact,target_price=b.target_price));s.commit();return {"ok":True,"aviso":"Alerta guardado. Envio depende de canal configurado pelo lojista."}
+# ---------- Importação automática pelo link de afiliado (Mercado Livre) ----------
+# Cola o link curto/oficial e o sistema busca os dados públicos do produto,
+# sem senha do marketplace. Só domínios oficiais são aceitos (anti-SSRF) e o
+# link de afiliado original é preservado exatamente como foi colado. A
+# comissão do afiliado não é publicada na página/API pública do produto:
+# quando a fonte não informa, ela volta vazia para conferência, sem inventar.
+_ML_HOSTS={"meli.la","www.mercadolivre.com.br","mercadolivre.com.br","produto.mercadolivre.com.br","www.mercadolibre.com","mercadolibre.com"}
+_ML_UA="Mozilla/5.0 (compatible; IDEIA-Central-Ofertas/2.2; +https://sistemasideia.com.br/central-ofertas/)"
+def _ml_url_ok(url):
+ p=urlparse(url or "")
+ return p.scheme=="https" and (p.hostname or "").lower() in _ML_HOSTS and not p.username and not p.password
+def _ml_http(url,limite=3000000):
+ req=UrlRequest(url,headers={"User-Agent":_ML_UA,"Accept":"application/json,text/html;q=0.9,*/*;q=0.5","Accept-Language":"pt-BR,pt;q=0.9"})
+ try:
+  with urlopen(req,timeout=14) as r:
+   return r.status,r.geturl(),r.headers.get("Content-Type",""),r.read(limite+1)[:limite]
+ except HTTPError as e:
+  return e.code,e.geturl() or url,e.headers.get("Content-Type","") if e.headers else "",e.read(limite+1)[:limite] if e.fp else b""
+def _resolver_link_ml(url):
+ # urlopen segue redirecionamentos; a URL final é validada de novo e o
+ # corpo só é usado como reserva (metadados públicos da página do produto).
+ status,final,tipo,corpo=_ml_http(url)
+ if not _ml_url_ok(final):raise HTTPException(400,"O link redirecionou para fora do Mercado Livre. Confira o link de afiliado.")
+ if status>=400 and not corpo:raise HTTPException(502,"O Mercado Livre não respondeu agora. Tente de novo em instantes.")
+ return final,corpo.decode("utf-8","ignore") if "html" in tipo or corpo[:1]==b"<" else ""
+def _json_ml(caminho):
+ status,final,tipo,corpo=_ml_http("https://api.mercadolibre.com"+caminho,2000000)
+ if status>=400:return None
+ try:return json.loads(corpo.decode("utf-8","ignore"))
+ except Exception:return None
+def _id_ml(final):
+ p=urlparse(final);qs=parse_qs(p.query)
+ for chave in ("item_id","itemId","id"):
+  for v in qs.get(chave,[]):
+   m=re.search(r"MLB-?(\d{6,})",v,re.I)
+   if m:return "MLB"+m.group(1),False
+ m=re.search(r"/p/(MLB\d{6,})",p.path,re.I)
+ if m:return m.group(1).upper(),True
+ m=re.search(r"MLB-?(\d{6,})",p.path,re.I)
+ if m:return "MLB"+m.group(1),False
+ return "",False
+def _comissao_fonte(obj):
+ # Só aceita percentual explicitamente nomeado como comissão/afiliado na
+ # fonte oficial. Percentual de desconto ou taxa de venda não é comissão.
+ if isinstance(obj,dict):
+  for k,v in obj.items():
+   chave=str(k).lower()
+   if any(x in chave for x in ("affiliate","afiliado")) and any(x in chave for x in ("commission","comiss","percent","rate","taxa")):
+    try:
+     n=float(str(v).replace(",",".").replace("%",""))
+     if 0<n<=100:return n
+    except Exception:pass
+   achou=_comissao_fonte(v)
+   if achou:return achou
+ elif isinstance(obj,list):
+  for v in obj:
+   achou=_comissao_fonte(v)
+   if achou:return achou
+ return None
+def _categoria_ml(item):
+ cid=(item or {}).get("category_id") or ""
+ if cid:
+  cat=_json_ml("/categories/"+quote(str(cid),safe=""))
+  if isinstance(cat,dict):
+   caminho=[str(x.get("name") or "").strip() for x in cat.get("path_from_root") or [] if isinstance(x,dict)]
+   caminho=[x for x in caminho if x]
+   if caminho:return " / ".join(caminho[-2:])
+   if cat.get("name"):return str(cat["name"])
+ return ""
+def _categoria_titulo(titulo):
+ t=slugify(titulo)
+ regras=[("panela|frigideira|air-fryer|liquidificador|cafeteira|cozinha","Casa e cozinha"),("celular|smartphone|iphone|fone|notebook|computador|tablet|smartwatch","Eletrônicos"),("tenis|sapato|sandalia|chinelo","Calçados"),("camiseta|calca|vestido|roupa|bermuda","Moda"),("perfume|maquiagem|shampoo|creme|beleza","Beleza"),("brinquedo|boneca|jogo-infantil","Brinquedos"),("sofa|mesa|cadeira|armario|cama|colchao","Casa e móveis"),("bicicleta|haltere|treino|esporte","Esporte e lazer")]
+ for padrao,categoria in regras:
+  if re.search(padrao,t):return categoria
+ return "Geral"
+def _preco_html(valor):
+ if isinstance(valor,(int,float)):return float(valor)
+ s=re.sub(r"[^0-9,.]","",str(valor or ""))
+ if not s:return 0
+ if "," in s:s=s.replace(".","").replace(",",".")
+ try:return float(s)
+ except Exception:return 0
+def _produto_html_ml(html):
+ dados={}
+ for m in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',html or "",re.I|re.S):
+  try:obj=json.loads(hunesc(m.group(1)).strip())
+  except Exception:continue
+  pilha=[obj]
+  while pilha:
+   x=pilha.pop()
+   if isinstance(x,dict):
+    if str(x.get("@type","")).lower()=="product":
+     ofertas=x.get("offers") or {};ofertas=ofertas[0] if isinstance(ofertas,list) and ofertas else ofertas
+     imagem=x.get("image") or "";imagem=imagem[0] if isinstance(imagem,list) and imagem else imagem
+     if isinstance(imagem,dict):imagem=imagem.get("url") or ""
+     nota=(x.get("aggregateRating") or {}).get("ratingValue") if isinstance(x.get("aggregateRating"),dict) else 0
+     dados={"title":str(x.get("name") or ""),"description":re.sub(r"<[^>]+>"," ",str(x.get("description") or "")).strip(),"category":str(x.get("category") or ""),"price":_preco_html(ofertas.get("price") if isinstance(ofertas,dict) else 0),"image_url":str(imagem or ""),"rating":_preco_html(nota)}
+     if dados["title"] or dados["price"]:return dados
+    pilha.extend(x.values())
+   elif isinstance(x,list):pilha.extend(x)
+ metas={}
+ for m in re.finditer(r'<meta[^>]+(?:property|name)=["\']([^"\']+)["\'][^>]+content=["\']([^"\']*)["\']',html or "",re.I):
+  metas[m.group(1).lower()]=hunesc(m.group(2))
+ for m in re.finditer(r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']([^"\']+)["\']',html or "",re.I):
+  metas.setdefault(m.group(2).lower(),hunesc(m.group(1)))
+ titulo=re.sub(r"\s*[|–-]\s*Mercado Livre.*$","",metas.get("og:title",""),flags=re.I).strip()
+ return {"title":titulo,"description":metas.get("og:description",""),"category":"","price":_preco_html(metas.get("product:price:amount") or metas.get("og:price:amount")),"image_url":metas.get("og:image",""),"rating":0}
+@app.post("/api/ofertas/importar-link")
+def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
+ p=auth(authorization);url=b.url.strip()
+ if not _ml_url_ok(url):raise HTTPException(400,"Cole um link oficial do Mercado Livre (meli.la ou mercadolivre.com.br).")
+ chave=f"importar-link:{p.get('uid')}"
+ agora=time.time();attempts[chave]=[t for t in attempts[chave] if agora-t<600]
+ if len(attempts[chave])>=30:raise HTTPException(429,"Muitas importações seguidas. Aguarde alguns minutos.")
+ attempts[chave].append(agora)
+ try:final,html=_resolver_link_ml(url)
+ except HTTPException:raise
+ except (URLError,TimeoutError,OSError):raise HTTPException(502,"Não consegui abrir esse link agora. Confira a internet e tente de novo.")
+ item_id,catalogo=_id_ml(final);item=None;produto=None
+ if item_id and catalogo:
+  produto=_json_ml("/products/"+quote(item_id,safe=""))
+  vencedor=(produto or {}).get("buy_box_winner") or {}
+  if vencedor.get("item_id"):item=_json_ml("/items/"+quote(str(vencedor["item_id"]),safe=""))
+ elif item_id:item=_json_ml("/items/"+quote(item_id,safe=""))
+ if isinstance(item,dict) and item.get("title"):
+  fotos=item.get("pictures") or []
+  imagem=""
+  if fotos and isinstance(fotos[0],dict):imagem=fotos[0].get("secure_url") or fotos[0].get("url") or ""
+  imagem=imagem or item.get("thumbnail") or ""
+  atributos=[f"{a.get('name')}: {a.get('value_name')}" for a in item.get("attributes") or [] if isinstance(a,dict) and a.get("name") and a.get("value_name")]
+  dados={"title":str(item.get("title") or "")[:240],"description":" · ".join(atributos)[:1000],"category":_categoria_ml(item) or _categoria_titulo(item.get("title") or ""),"marketplace":"Mercado Livre","price":float(item.get("price") or 0),"old_price":float(item.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(item),"rating":0,"sales_count":int(item.get("sold_quantity") or 0),"stock_status":"disponível" if int(item.get("available_quantity") or 0)>0 else "consultar","external_id":str(item.get("id") or item_id),"source":"mercado-livre-link"}
+ elif isinstance(produto,dict) and produto.get("name"):
+  fotos=produto.get("pictures") or [];imagem=(fotos[0].get("url") if fotos and isinstance(fotos[0],dict) else "") or ""
+  vencedor=produto.get("buy_box_winner") or {}
+  dados={"title":str(produto.get("name") or "")[:240],"description":"","category":_categoria_titulo(produto.get("name") or ""),"marketplace":"Mercado Livre","price":float(vencedor.get("price") or 0),"old_price":float(vencedor.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(produto),"rating":0,"sales_count":0,"stock_status":"consultar","external_id":item_id,"source":"mercado-livre-link"}
+ else:
+  dados=_produto_html_ml(html)
+  dados.update({"marketplace":"Mercado Livre","old_price":0,"freight":0,"coupon":"","affiliate_url":url,"commission_rate":None,"sales_count":0,"stock_status":"consultar","external_id":item_id,"source":"mercado-livre-link"})
+  dados["category"]=dados.get("category") or _categoria_titulo(dados.get("title") or "")
+ if not dados.get("title") and not dados.get("price"):
+  raise HTTPException(422,"Abri o link, mas o Mercado Livre não liberou os dados públicos desse produto. Confira se é o link do produto e tente de novo.")
+ dados["title"]=dados.get("title") or "Produto Mercado Livre";dados["price"]=float(dados.get("price") or 0)
+ dados["aviso"]="Produto preenchido pelo link. Confira preço e foto antes de salvar."
+ if dados.get("commission_rate") is None:dados["aviso"]+=" A comissão não vem no link público: confira o percentual mostrado no app de afiliados."
+ return dados
 @app.get("/api/ofertas")
 def ofertas(authorization:str|None=Header(None)):
  p=auth(authorization)
