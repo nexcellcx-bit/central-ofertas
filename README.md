@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.3.0 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.3.1 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -116,3 +116,7 @@ API pública de afiliado, então o link oficial é gerado no app/painel e
 colado/importado na Central — nada de conexão, venda ou comissão
 simulada. Sem aprovação/credencial oficial, status amarelo/vermelho
 com a solução escrita.
+
+
+## Sem tarja 2.3.1
+Tarja amarela EM CONSTRUÇÃO retirada somente da Central de Ofertas; os demais sistemas mantêm a tarja.
