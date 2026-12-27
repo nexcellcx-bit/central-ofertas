@@ -35,7 +35,7 @@ topbar h2{margin:0;color:#0f2a52;font-size:21px;flex:1}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bar input,.bar select{width:auto;margin:0}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.empty{color:#64748b}
 #toast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:#0f2a52;color:#fff;padding:13px 20px;border-radius:14px;z-index:99;font-weight:700;max-width:92vw;text-align:center}
-#btnMinhaIdeia{display:none;position:fixed;right:16px;bottom:18px;z-index:60;background:#f59e0b;color:#111827;border-radius:999px;padding:15px 20px;font-weight:900;box-shadow:0 6px 20px #0004}
+#btnMinhaIdeia{display:none;position:fixed;right:16px;bottom:18px;z-index:60;width:76px;height:76px;background:linear-gradient(145deg,#ffb02e,#ff7a00);color:#111827;border:3px solid #fff;border-radius:50%;padding:0;font-weight:900;box-shadow:0 8px 26px #0006;flex-direction:column;align-items:center;justify-content:center;gap:0;line-height:1.05}#btnMinhaIdeia .bolinha-icone{font-size:30px}#btnMinhaIdeia .bolinha-nome{font-size:12px;letter-spacing:.02em}#btnMinhaIdeia .bolinha-online{position:absolute;top:2px;right:4px;width:16px;height:16px;background:#16a34a;border:3px solid #fff;border-radius:50%}
 #publico{display:none}header.pub{background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff;padding:28px}header.pub h1{margin:0}
 .pubmain{max-width:1100px;margin:auto;padding:18px}
 html[data-tema="verde"] topbar{border-bottom-color:#16a34a}html[data-tema="verde"] #backBtn{background:#16a34a}html[data-tema="verde"] .kpi{border-top-color:#16a34a}
@@ -86,7 +86,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.1</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.2</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -105,7 +105,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.1</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.2</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -114,7 +114,7 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
    <button class="sec sm" onclick="toggleDark()" title="Modo claro/escuro">🌙 Tema</button><button class="navy sm" onclick="refresh()">⟳ Atualizar</button></topbar>
   <div id="trialBanner"></div><div id="view"></div>
  </main>
- <button id="btnMinhaIdeia" onclick="go('solicitacao')" aria-label="Abrir chat com o Rafael">💬 CHAT COM RAFAEL</button>
+ <button id="btnMinhaIdeia" onclick="abrirChatBolinha()" aria-label="Abrir chat com o Rafael" title="Chat com Rafael — vendedor, toque aqui"><span class="bolinha-online" aria-hidden="true"></span><span class="bolinha-icone">💬</span><span class="bolinha-nome">Rafael</span></button>
 </div>
 <div id="toast"></div>
 <script>
@@ -171,7 +171,7 @@ async function boot(){me=await api('/api/me');aplicarTema();
  $('trialBanner').innerHTML=me.demo?`<div class="card" style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-weight:700">🧪 DEMO${me.empresa?' — '+esc(me.empresa):''}: faltam ${me.dias_restantes} dia(s), até ${new Date(me.teste_ate).toLocaleDateString('pt-BR')}. Os valores aparecem quando o teste concluir.</div>`:'';
  const menuVisivel=me.is_admin?MENU.filter(m=>m[0]!=='solicitacao'):MENU.filter(m=>!['ideias','admin'].includes(m[0]));
  $('menu').innerHTML=menuVisivel.map(m=>`<button data-t="${m[0]}" onclick="go('${m[0]}')">${m[1]}</button>`).join('');
- $('btnMinhaIdeia').style.display=me.is_admin?'none':'block';
+ $('btnMinhaIdeia').style.display='flex';
  historico=[];go('painel')}
 function toggleMenu(){$('side').classList.toggle('open')}
 function atualizarVoltar(){$('backBtn').style.display=tela==='painel'?'none':''}
@@ -363,15 +363,18 @@ async function vMinhaIdeia(){let items=[];try{items=(await api('/api/minha-ideia
   <button type="button" class="sec sm" onclick="atalhoChat('Como importar produto pelo link?')">🔗 Importar pelo link</button>
   <button type="button" class="sec sm" onclick="atalhoChat('Como sei minha comissão?')">💰 Minha comissão</button>
   <button type="button" class="sec sm" onclick="atalhoChat('Quero mudar o tema da minha conta para verde')">🎨 Mudar minha cor</button>
-  <button type="button" class="sec sm" onclick="atalhoChat('Deu erro no sistema')">🔧 Deu erro</button></div>
+  <button type="button" class="sec sm" onclick="atalhoChat('Deu erro no sistema')">🔧 Deu erro</button>
+  <button type="button" class="sec sm" onclick="atalhoChat('Como funcionam as plataformas automáticas Shopee AliExpress Amazon?')">🛒 Plataformas automáticas</button>
+  <button type="button" class="sec sm" onclick="atalhoChat('Como divulgar todos os produtos de uma vez com IA na descrição?')">🚀 Divulgar todos + IA</button></div>
  <textarea id="ideia_texto" rows="3" placeholder="Fale com o Rafael… pode digitar, falar ou anexar foto/print"></textarea>
  <div id="anexoPreview"></div>
  <input type="file" id="ideia_anexo" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" style="display:none" onchange="escolherAnexoIdeia(this)">
  <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
-  <button class="sec" style="padding:13px" onclick="$('ideia_anexo').click()" aria-label="Anexar foto ou print" title="Anexar foto/print (JPG, PNG ou WebP até 3 MB)">+ 📎 Foto/print</button>
+  <button class="sec" style="padding:13px;font-size:16px;border:2px solid #ff7a00;background:#fff1df" onclick="$('ideia_anexo').click()" aria-label="Anexar foto ou print com o clipe" title="Clipe: anexar foto/print (JPG, PNG ou WebP até 3 MB)">📎 Anexar foto/print</button>
   <button class="navy" style="flex:1;padding:13px" onclick="falarParaCampo('ideia_texto',this)">🎤 Falar</button>
   <button class="ok" style="flex:1;padding:13px;font-size:16px" onclick="enviarMinhaIdeia()">Enviar</button></div></div>`;
  const c=$('chatIdeia');if(c)c.scrollTop=c.scrollHeight;carregarAnexosChat()}
+function abrirChatBolinha(){go(me&&me.is_admin?'ideias':'solicitacao')}
 function atalhoChat(t){const i=$('ideia_texto');if(i){i.value=t;i.focus()}}
 async function enviarMinhaIdeia(){const texto=$('ideia_texto').value.trim();
  if(texto.length<3&&!anexoIdeia)return toast('Escreva, fale ou anexe uma foto/print primeiro.');

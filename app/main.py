@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.1"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.2"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -2952,7 +2952,10 @@ def rafael(texto):
                    "formulario", "erro", "bug", "reparo", "cadastro",
                    "login", "senha", "plano", "demo", "teste", "vendedor", "divulg",
                    "link", "meli", "instagram", "whatsapp", "rede social",
-                   "alcancar", "pessoas", "anuncio", "vitrine")
+                   "alcancar", "pessoas", "anuncio", "vitrine", "plataforma",
+                   "shopee", "aliexpress", "amazon", "awin", "hotmart",
+                   "magalu", "americanas", "shein", "automatico",
+                   "automatica", "sincroniz", "descricao", "chat", "rafael")
     saudacao = t.strip() in ("oi", "ola", "bom dia", "boa tarde",
                              "boa noite", "oi rafael", "ola rafael",
                              "obrigado", "obrigada", "valeu")
@@ -3017,12 +3020,40 @@ def rafael(texto):
                 "conversa. Se puder, conte em qual tela aconteceu e o "
                 "que você fez antes — e pode mandar foto/print pelo "
                 "botão + 📎.", "reparo", None)
+    # ensinar plataformas automaticas (Shopee/AliExpress/Amazon/Awin/Hotmart)
+    if tem("plataformas automaticas", "marketplaces automaticos",
+           "shopee automatica", "aliexpress automatico",
+           "amazon automatica", "importar automatico",
+           "produtos automaticamente", "sincronizar automatico",
+           "como funciona a shopee", "como conectar a shopee",
+           "conectar shopee", "conectar aliexpress", "conectar amazon"):
+        return ("Plataformas automáticas, passo a passo: 1) Toque na "
+                "logo da plataforma no painel ou abra Marketplaces "
+                "automáticos. 2) Faça o cadastro de afiliado no site "
+                "oficial (Shopee, AliExpress, Amazon, Awin ou Hotmart) "
+                "e aguarde a aprovação deles — esse cadastro inicial é "
+                "do dono da conta, não tem atalho. 3) Aprovado, cole "
+                "na Central as credenciais oficiais (ex.: Shopee App "
+                "ID e App Secret); ficam cifradas só no servidor. "
+                "4) Toque em Testar conexão real e depois em "
+                "Importar/sincronizar agora: produtos, fotos, preços "
+                "e comissões entram sozinhos e a sincronização repete "
+                "a cada 30 minutos no servidor, sem duplicar. "
+                "Mercado Livre e Magalu não têm API pública de "
+                "afiliado: neles cole o link oficial em Minhas ofertas "
+                "que preenche sozinho. Depois, em Criar divulgação, "
+                "o botão IA preenche a descrição e o Divulgar TODOS "
+                "agenda todos de uma vez. Se travar em alguma tela, "
+                "mande foto/print pelo clipe 📎 que eu resolvo com "
+                "você.", "duvida", None)
     # vendedor: ajuda pratica de divulgacao, resposta na hora
     if tem("como divulgar", "divulgar", "alcancar", "mais pessoas",
            "redes sociais", "instagram", "whatsapp"):
         return ("Para divulgar: salve o produto na vitrine, va em Criar "
-                "divulgacao, escolha o produto e o canal e toque em Criar "
-                "anuncio automaticamente. Depois compartilhe o link da "
+                "divulgacao, escolha o produto e o canal e toque no botao "
+                "IA acima da descricao: ela preenche o texto sozinha. "
+                "Para todos de uma vez, use Divulgar TODOS no topo da "
+                "mesma tela, que gera e agenda todos em fila. Depois compartilhe o link da "
                 "sua vitrine nos Reels/TikTok, status do WhatsApp, grupos "
                 "que permitem ofertas e na bio das redes. WhatsApp so "
                 "para quem autorizou receber. Anuncio pago so com "

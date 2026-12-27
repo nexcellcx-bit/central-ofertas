@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.1'
+ assert c.get('/health').json()['versao']=='2.4.2'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.1'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.2'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -163,7 +163,7 @@ def test_minha_ideia_anexo_e_reparo():
  grande=base64.b64encode(png+b'\x00'*(3*1024*1024)).decode()
  assert c.post('/api/minha-ideia',headers=h,json={'texto':'segue print','anexo_nome':'x.png','anexo_base64':grande}).status_code==413
  html=c.get('/').text
- for trecho in ['+ 📎 Foto/print','ideia_anexo','anexoPreview','escolherAnexoIdeia','reparo automático']:
+ for trecho in ['📎 Anexar foto/print','ideia_anexo','anexoPreview','escolherAnexoIdeia','reparo automático']:
   assert trecho in html,trecho
 
 
@@ -485,3 +485,16 @@ def test_botao_ia_descricao_divulgacao():
  assert 'IA — PREENCHER DESCRIÇÃO AUTOMATICAMENTE' in html
  assert 'preencherDescricaoIA()' in html and "$('pub_text').value=d.legenda" in html
  assert html.index('pub_ia_btn')<html.index('id="pub_text"')
+
+def test_bolinha_chat_rafael_e_plataformas():
+ html=c.get('/').text
+ assert 'bolinha-icone' in html and 'bolinha-online' in html and '>Rafael</span>' in html
+ assert 'abrirChatBolinha()' in html and "me.is_admin?'ideias':'solicitacao'" in html
+ assert "$('btnMinhaIdeia').style.display='flex'" in html  # visivel p/ vendedor e admin
+ assert '📎 Anexar foto/print' in html and 'Plataformas automáticas' in html
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.post('/api/minha-ideia',headers=h,
+  json={'texto':'Como funcionam as plataformas automáticas Shopee AliExpress Amazon?'}).json()
+ assert d['tipo']=='duvida' and '30 minutos' in d['resposta'] and 'clipe' in d['resposta']
+ assert 'Mercado Livre e Magalu' in d['resposta']
