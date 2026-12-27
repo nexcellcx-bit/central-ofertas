@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.2'
+ assert c.get('/health').json()['versao']=='2.4.3'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.2'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.3'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -498,3 +498,32 @@ def test_bolinha_chat_rafael_e_plataformas():
   json={'texto':'Como funcionam as plataformas automáticas Shopee AliExpress Amazon?'}).json()
  assert d['tipo']=='duvida' and '30 minutos' in d['resposta'] and 'clipe' in d['resposta']
  assert 'Mercado Livre e Magalu' in d['resposta']
+
+def test_selecionar_varias_plataformas_divulgar():
+ # captura: lista de canais; marcar varias com caixinhas e mandar p/ todas
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.post('/api/publicacoes/divulgar-todos',headers=h,json={
+  'channels':['WhatsApp Business','TikTok','Telegram'],'interval_minutes':60,
+  'scheduled_at':'2026-12-29T12:00:00+00:00'})
+ assert d.status_code==201,d.text
+ j=d.json();assert j['canais']==['WhatsApp Business','TikTok','Telegram']
+ assert j['criadas']>=12 and set(j['resumo'])==set(j['canais'])
+ assert {x['channel'] for x in j['items']}==set(j['canais'])
+ # repetir as mesmas plataformas nao duplica
+ j2=c.post('/api/publicacoes/divulgar-todos',headers=h,json={
+  'channels':['WhatsApp Business','TikTok']}).json()
+ assert j2['criadas']==0
+ # nenhuma plataforma marcada e recusado
+ assert c.post('/api/publicacoes/divulgar-todos',headers=h,json={
+  'channels':['RedeX']}).status_code==400
+ # um produto tambem vai para varias plataformas marcadas
+ oid=c.get('/api/produtos',headers=h).json()['items'][0]['id']
+ p=c.post('/api/publicacoes',headers=h,json={'offer_id':oid,
+  'channels':['YouTube','Pinterest'],'content':'Oferta teste','status':'aguardando aprovação'})
+ assert p.status_code==201 and p.json()['criadas']==2
+ assert p.json()['canais']==['YouTube','Pinterest']
+ html=c.get('/').text
+ assert 'Para quais plataformas mandar?' in html and 'canaisCheck' in html
+ assert 'Marcar todas' in html and "canaisMarcados('todos')" in html
+ assert "canaisMarcados('pub')" in html and 'todos_channel' not in html
