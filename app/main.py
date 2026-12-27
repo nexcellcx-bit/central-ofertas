@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.4"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.2.5"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -140,6 +140,78 @@ class Setting(Base):
 # guardada e sem padrão de outro dispositivo (só autenticador embutido).
 class WebAuthnCredential(Base):
  __tablename__="webauthn_credentials";id=Column(Integer,primary_key=True);username=Column(String(160),index=True,nullable=False);credential_id=Column(String(700),unique=True,index=True,nullable=False);public_key=Column(Text,nullable=False);algorithm=Column(Integer,nullable=False);sign_count=Column(Integer,default=0);transports=Column(String(200),default="");device_name=Column(String(120),default="Este aparelho");rp_id=Column(String(255),index=True,default="");pw_fingerprint=Column(String(64),default="");created_at=Column(DateTime(timezone=True),default=now);last_used_at=Column(DateTime(timezone=True),nullable=True);revoked_at=Column(DateTime(timezone=True),nullable=True)
+
+def _normalizar_link_oferta(url):
+ # Mesmo link de afiliado = mesma oferta, mesmo com barra final, maiúsculas
+ # no domínio ou parâmetros de rastreio utm_*. Parâmetros do afiliado ficam.
+ bruto=str(url or "").strip()
+ try:
+  u=urlparse(bruto)
+  if not u.netloc:return bruto.rstrip("/").lower()
+  query=[(k,v) for k,v in parse_qs(u.query,keep_blank_values=True).items() if not k.lower().startswith("utm_") for v in v]
+  query.sort()
+  qs="&".join(f"{quote(k,safe='')}={quote(v,safe='')}" for k,v in query)
+  return f"https://{u.netloc.lower()}{u.path.rstrip('/')}" + (f"?{qs}" if qs else "")
+ except Exception:
+  return bruto.rstrip("/").lower()
+def _chaves_oferta(marketplace,affiliate_url,external_id=""):
+ chaves=[]
+ link=_normalizar_link_oferta(affiliate_url)
+ if link:chaves.append(("link",link))
+ ext=str(external_id or "").strip().upper()
+ if ext:chaves.append(("externo",str(marketplace or "").strip().lower(),ext))
+ return chaves
+def _mesclar_oferta(destino,origem):
+ # Preserva o melhor das duplicadas na oferta que fica (cliques são
+ # transferidos à parte, sem perder nenhum).
+ if len(origem.description or "")>len(destino.description or ""):destino.description=origem.description
+ if (not destino.category or destino.category=="Geral") and origem.category:destino.category=origem.category
+ for campo in ("coupon","image_url","group_key","external_id"):
+  if not getattr(destino,campo) and getattr(origem,campo):setattr(destino,campo,getattr(origem,campo))
+ for campo in ("commission_rate","rating","sales_count","featured","flash","favorite","old_price"):
+  setattr(destino,campo,max(getattr(destino,campo) or 0,getattr(origem,campo) or 0))
+ if not destino.freight and origem.freight:destino.freight=origem.freight
+ if origem.stock_status=="disponível":destino.stock_status="disponível"
+ if origem.source and origem.source!="manual":destino.source=origem.source
+ destino.active=1
+def _limpar_ofertas_duplicadas(s):
+ # Limpeza na abertura: mesmo tenant + mesmo link (ou mesmo ID externo no
+ # mesmo marketplace) vira uma oferta só. Cliques, alertas e publicações
+ # das duplicadas passam para a que fica; nada é perdido.
+ ofertas=s.query(Offer).order_by(Offer.id).all()
+ pai={o.id:o.id for o in ofertas}
+ def raiz(x):
+  while pai[x]!=x:pai[x]=pai[pai[x]];x=pai[x]
+  return x
+ def unir(a,b):
+  ra,rb=raiz(a),raiz(b)
+  if ra!=rb:pai[max(ra,rb)]=min(ra,rb)
+ vistos={}
+ for o in ofertas:
+  for chave in _chaves_oferta(o.marketplace,o.affiliate_url,o.external_id):
+   chave=(o.tenant_id,)+chave
+   if chave in vistos:unir(vistos[chave],o.id)
+   else:vistos[chave]=o.id
+ grupos={}
+ for o in ofertas:grupos.setdefault(raiz(o.id),[]).append(o)
+ removidas=0
+ for grupo in grupos.values():
+  if len(grupo)<2:continue
+  grupo.sort(key=lambda o:(-(o.active or 0),o.id))
+  fica=grupo[0]
+  for dup in grupo[1:]:
+   _mesclar_oferta(fica,dup)
+   for modelo in (Click,Alert,Publication):
+    s.query(modelo).filter_by(offer_id=dup.id).update({"offer_id":fica.id},synchronize_session=False)
+   s.delete(dup);removidas+=1
+ if removidas:s.flush()
+ return removidas
+def _oferta_existente(s,tid,marketplace,affiliate_url,external_id=""):
+ chaves=set(_chaves_oferta(marketplace,affiliate_url,external_id))
+ if not chaves:return None
+ for o in s.query(Offer).filter_by(tenant_id=tid).order_by(Offer.id).all():
+  if chaves.intersection(_chaves_oferta(o.marketplace,o.affiliate_url,o.external_id)):return o
+ return None
 if DB.startswith("postgresql"):
  with engine.begin() as c:c.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"'))
 Base.metadata.create_all(engine)
@@ -164,6 +236,7 @@ with Session() as s:
   if (_titulo,_preco,_antigo,_descricao)!=(_o.title,_o.price,_o.old_price or 0,_o.description or ""):
    if _o.group_key==slugify(_o.title):_o.group_key=slugify(_titulo)
    _o.title,_o.price,_o.old_price,_o.description=_titulo,_preco,_antigo,_descricao
+ _limpar_ofertas_duplicadas(s)
  s.commit()
 app=FastAPI(title="Central de Ofertas")
 attempts=defaultdict(list)
@@ -524,7 +597,23 @@ def criar_oferta(b:OfferIn,authorization:str|None=Header(None)):
  if not b.affiliate_url.startswith(("https://","http://")):raise HTTPException(400,"Link afiliado inválido")
  dados=b.model_dump();dados["title"],dados["price"],dados["old_price"]=_normalizar_oferta_ml(dados["title"],dados["price"],dados["old_price"],dados["affiliate_url"])
  with Session() as s:
-  o=Offer(tenant_id=tenant(p),**dados);o.group_key=o.group_key or slugify(o.title);s.add(o);s.commit();return offer_dict(o)
+  tid=tenant(p)
+  existente=_oferta_existente(s,tid,dados["marketplace"],dados["affiliate_url"],dados.get("external_id"))
+  if existente:
+   # Mesmo link/produto de novo: atualiza a oferta que já existe em vez de
+   # duplicar na vitrine. Cliques e histórico continuam na mesma oferta.
+   grupo_antigo=existente.group_key
+   for campo,valor in dados.items():
+    if campo in ("featured","flash","favorite","commission_rate","rating","sales_count"):
+     setattr(existente,campo,max(getattr(existente,campo) or 0,valor or 0))
+    elif valor not in ("",None,0):
+     setattr(existente,campo,valor)
+   existente.group_key=dados.get("group_key") or grupo_antigo or slugify(existente.title)
+   existente.active=1;s.commit()
+   resultado=offer_dict(existente,s.query(Click).filter_by(offer_id=existente.id).count())
+   resultado.update({"duplicada":True,"atualizada":True,"mensagem":"Esse produto já estava na vitrine: atualizei a oferta existente, sem duplicar."})
+   return resultado
+  o=Offer(tenant_id=tid,**dados);o.group_key=o.group_key or slugify(o.title);s.add(o);s.commit();return offer_dict(o)
 @app.delete("/api/ofertas/{oid}")
 def excluir(oid:int,authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -1653,7 +1742,7 @@ def importar_produtos(b:ImportIn,authorization:str|None=Header(None)):
    price=_money(row.get("price") or row.get("preco") or "0",b.formato)
    if not title or not url.startswith(("https://","http://")) or price<=0 or market not in MARKETS:ignored+=1;continue
    ext=(row.get("external_id") or row.get("id") or "").strip()
-   o=s.query(Offer).filter_by(tenant_id=tid,external_id=ext).first() if ext else None
+   o=_oferta_existente(s,tid,market,url,ext)
    if not o and s.query(Offer).filter_by(tenant_id=tid,active=1).count()>=limit:
     raise HTTPException(403,f"Limite de {limit} ofertas do plano atingido.")
    if not o:o=Offer(tenant_id=tid);created+=1

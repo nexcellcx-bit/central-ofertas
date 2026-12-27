@@ -1,6 +1,6 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
-Versão 2.2.4 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
+Versão 2.2.5 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
 botão NÃO SOU CLIENTE com DEMO 14 dias sem valores dos planos, cadastro
@@ -75,3 +75,11 @@ social traz o preço atual no título (ex.: "- R$ 289,99") e o preço cheio no
 campo de preço, o atual fica em verde e o cheio vira preço antigo riscado.
 A oferta já salva das panelas Brinox é corrigida na abertura do sistema
 (atual R$ 289,99, antigo R$ 899,99), sem duplicar nem apagar cliques.
+
+
+## Sem duplicar oferta 2.2.5
+
+Salvar o mesmo link de afiliado (ou o mesmo ID externo no mesmo marketplace)
+atualiza a oferta existente em vez de criar outra igual na vitrine. Na
+abertura, duplicadas antigas são mescladas em uma só, transferindo cliques,
+alertas e publicações para a oferta que fica.

@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.2.4'
+ assert c.get('/health').json()['versao']=='2.2.5'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','MINHA IDEIA','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.4'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.2.5'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -43,7 +43,7 @@ def test_fluxo():
  h={'Authorization':'Bearer '+r.json()['token']};slug=r.json()['slug']
  assert c.get('/api/planos',headers=h).json()['planos']['profissional'] is None  # DEMO sem valores
  for m,p in [('Shopee',90),('Amazon',100)]:
-  assert c.post('/api/ofertas',headers=h,json={'title':'Fone X','price':p,'old_price':150,'coupon':'IDEIA10','marketplace':m,'affiliate_url':'https://example.com/x','group_key':'fone-x'}).status_code==201
+  assert c.post('/api/ofertas',headers=h,json={'title':'Fone X','price':p,'old_price':150,'coupon':'IDEIA10','marketplace':m,'affiliate_url':'https://example.com/x-'+m.lower(),'group_key':'fone-x'}).status_code==201
  v=c.get('/api/vitrine/'+slug).json();assert len(v['ofertas'])==2 and v['ofertas'][0]['discount']>0
  comp=c.get(f'/api/comparador/{slug}/fone-x').json();assert comp['menor_preco']==90
  oid=v['ofertas'][0]['id'];assert c.get('/ir/'+str(oid),follow_redirects=False).status_code in (307,302)
@@ -294,8 +294,39 @@ def test_preco_invertido_titulo_sem_preco(monkeypatch):
  oferta['commission_rate']=12
  salva=c.post('/api/ofertas',headers=h,json=oferta).json()
  assert salva['price']==289.99 and salva['old_price']==899.99 and 'R$' not in salva['title']
- assert salva['group_key'].endswith('carbono') and '289' not in salva['group_key']
+ assert 'carbono' in salva['group_key'] and '289' not in salva['group_key']
  # Mesmo se o formulário mandar invertido, o servidor corrige ao salvar.
  invertida=dict(oferta,title=oferta['title']+' - R$ 289,99',price=899,old_price=899.99,external_id='MLB3904474987-invertida')
  corrigida=c.post('/api/ofertas',headers=h,json=invertida).json()
  assert corrigida['price']==289.99 and corrigida['old_price']==899.99 and 'R$' not in corrigida['title']
+
+
+def test_oferta_duplicada_mesmo_link_nao_duplica_e_preserva_cliques():
+ # Regressão 27/12 15:20: Brinox salva duas vezes com o mesmo link.
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ oferta={'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Peças Easy - Carbono',
+ 'description':'Panelas','category':'Panelas e Frigideiras / Jogo de Panelas','marketplace':'Mercado Livre',
+ 'price':289.99,'old_price':899.99,'image_url':'https://http2.mlstatic.com/panelas.jpg',
+ 'affiliate_url':'https://meli.la/25zwXtC','commission_rate':12,'external_id':'MLB3904474987','source':'mercado-livre-link'}
+ primeira=c.post('/api/ofertas',headers=h,json=oferta).json()
+ assert c.get('/ir/'+str(primeira['id']),follow_redirects=False).status_code in (307,302)
+ # Salvar de novo (até com barra final) atualiza a mesma, sem duplicar.
+ segunda=c.post('/api/ofertas',headers=h,json={**oferta,'affiliate_url':'https://meli.la/25zwXtC/'}).json()
+ assert segunda['id']==primeira['id'] and segunda['duplicada'] is True
+ assert 'sem duplicar' in segunda['mensagem']
+ itens=[o for o in c.get('/api/ofertas',headers=h).json()['items'] if o['title'].startswith('Brinox')]
+ assert len(itens)==1 and itens[0]['clicks']==1 and itens[0]['price']==289.99
+ vitrine=[o for o in c.get('/api/vitrine/loja-a').json()['ofertas'] if o['title'].startswith('Brinox')]
+ assert len(vitrine)==1
+ # Limpeza de duplicadas antigas já no banco: mescla e transfere cliques.
+ import app.main as main
+ with main.Session() as s:
+  tid=s.query(main.Offer).filter_by(id=primeira['id']).first().tenant_id
+  dup=main.Offer(tenant_id=tid,title=oferta['title'],category=oferta['category'],marketplace='Mercado Livre',
+   price=289.99,old_price=899.99,affiliate_url='https://meli.la/25zwXtC',commission_rate=12,active=1)
+  s.add(dup);s.flush();dup_id=dup.id
+  s.add(main.Click(offer_id=dup_id,tenant_id=tid));s.commit()
+  assert main._limpar_ofertas_duplicadas(s)==1;s.commit()
+ itens=[o for o in c.get('/api/ofertas',headers=h).json()['items'] if o['title'].startswith('Brinox')]
+ assert len(itens)==1 and itens[0]['id']==primeira['id'] and itens[0]['clicks']==2
+ assert 'sem duplicar' in c.get('/').text
