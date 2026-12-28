@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.6"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.7"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -108,7 +108,7 @@ class ChatAttachment(Base):
  idea_id=Column(Integer,index=True,nullable=True);filename=Column(String(160),default="foto-print.jpg")
  content_type=Column(String(40),default="image/jpeg");size=Column(Integer,default=0)
  width=Column(Integer,default=0);height=Column(Integer,default=0)
- data=Column(LargeBinary,nullable=False);created_at=Column(DateTime(timezone=True),default=now)
+ data=Column(LargeBinary,nullable=False);ocr_text=Column(Text,default="");created_at=Column(DateTime(timezone=True),default=now)
 class AffiliateProfile(Base):
  __tablename__="affiliate_profiles";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,unique=True,index=True);display_name=Column(String(160),default="");niche=Column(String(160),default="");categories=Column(Text,default="[]");bio=Column(Text,default="");logo_url=Column(Text,default="");banner_url=Column(Text,default="");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Onboarding(Base):
@@ -225,7 +225,8 @@ for _ddl in ("ALTER TABLE users ADD COLUMN name VARCHAR(160) DEFAULT ''",
 "ALTER TABLE offers ADD COLUMN sales_count INTEGER DEFAULT 0","ALTER TABLE offers ADD COLUMN favorite INTEGER DEFAULT 0",
 "ALTER TABLE offers ADD COLUMN source VARCHAR(40) DEFAULT 'manual'","ALTER TABLE offers ADD COLUMN external_id VARCHAR(160) DEFAULT ''",
 "ALTER TABLE offers ADD COLUMN stock_status VARCHAR(40) DEFAULT 'disponível'","ALTER TABLE offers ADD COLUMN valid_until TIMESTAMP",
-"ALTER TABLE finance ADD COLUMN campaign VARCHAR(160) DEFAULT ''","ALTER TABLE finance ADD COLUMN product VARCHAR(240) DEFAULT ''","ALTER TABLE finance ADD COLUMN external_id VARCHAR(160) DEFAULT ''"):
+"ALTER TABLE finance ADD COLUMN campaign VARCHAR(160) DEFAULT ''","ALTER TABLE finance ADD COLUMN product VARCHAR(240) DEFAULT ''","ALTER TABLE finance ADD COLUMN external_id VARCHAR(160) DEFAULT ''",
+"ALTER TABLE client_chat_attachments ADD COLUMN ocr_text TEXT DEFAULT ''"):
  try:
   with engine.begin() as _c:_c.execute(text(_ddl))
  except Exception:pass
@@ -273,6 +274,7 @@ class IdeaIn(BaseModel):
  texto:str=Field(default="",max_length=2000)
  anexo_nome:str=Field(default="",max_length=200)
  anexo_base64:str=Field(default="",max_length=4300000)
+ anexo_ocr:str=Field(default="",max_length=12000)
 class ThemeIn(BaseModel):theme:str
 @app.get("/health")
 def health():return {"ok":True,"sistema":"IDEIA TECNOLOGIA Central de Ofertas","versao":VERSAO}
@@ -2786,8 +2788,9 @@ def tema(b:ThemeIn,authorization:str|None=Header(None)):
 # concluir, marca feita e o cliente é avisado). Autorização só para
 # mudança de formulário/programação/coisa diferente. Foto/print (botão
 # +/📎, JPG/PNG/WebP até 3 MB, magic+dimensões) fica no banco isolado por
-# cliente/tenant; o Rafael confere formato/dimensões/tamanho e o texto,
-# sem fingir visão externa do conteúdo da imagem. Sem preço/prazo.
+# cliente/tenant; o Rafael LÊ o texto do print (OCR português no aparelho,
+# Tesseract.js) e responde pelo que está na tela, citando o que leu.
+# Sem texto legível, diz honestamente e o administrador vê a imagem.
 
 # trecho compartilhado (CERT/Agenda/Central) — validação de foto/print
 ANEXO_MAX_BYTES = 3 * 1024 * 1024  # 3 MB
@@ -2895,20 +2898,66 @@ def _anexo_out(a):
         return None
     return {"id": a.id, "nome": a.filename, "tipo": a.content_type,
             "tamanho": a.size, "largura": a.width, "altura": a.height,
+            "ocr_texto": getattr(a, "ocr_text", "") or "",
             "url": f"/api/minha-ideia/anexos/{a.id}"}
 
 
-def _prefixo_anexo(anexo):
+
+def _limpar_ocr(ocr):
+    linhas=[]
+    for linha in re.split(r"[\r\n]+", ocr or ""):
+        linha=re.sub(r"\s+"," ",linha).strip(" |•·")
+        if len(linha)>=3 and linha not in linhas:
+            linhas.append(linha[:160])
+    return linhas[:60]
+
+_TELAS_PRINT=[
+ (("criar divulgacao","divulgar todos","falta compartilhar","log de envio"),
+  "a tela Criar divulgação",
+  "Nela você marca as plataformas, toca em GERAR ANÚNCIOS DE TODOS E AGENDAR e confere no resumo ✅ Enviados · 🟡 Na fila · 🟠 Falta compartilhar e no log de envio. Só conta como enviado quando a rede confirma ou você toca em Já compartilhei."),
+ (("minhas ofertas","cole aqui o link","adicionar produto","salvar na vitrine"),
+  "a tela Minhas ofertas",
+  "É aí que adiciona produto: cole o link de afiliado no campo do topo, toque em Preencher automaticamente, confira preço/comissão e toque em Salvar na vitrine."),
+ (("marketplaces automaticos","shopee","aliexpress","testar conexao","sincronizar"),
+  "a tela de marketplaces/plataformas automáticas",
+  "Aí cadastra as credenciais oficiais da plataforma aprovada, toca em Testar conexão real e depois em Importar/sincronizar agora; a sincronização repete a cada 30 minutos sem duplicar."),
+ (("comecar a ganhar","painel","plataformas integradas"),
+  "o Painel da Central",
+  "No painel você toca na logo da plataforma para conectar, em Criar divulgação para divulgar e acompanha ganhos/fila. Me diga o que quer fazer que eu te guio."),
+ (("entrar","login","senha","nao sou cliente","demo"),
+  "a tela de entrada/login",
+  "Entre com seu usuário/e-mail e senha (olhinho mostra a senha) ou toque em NÃO SOU CLIENTE para o DEMO de 14 dias. Não mande senha aqui no chat."),
+ (("meus ganhos","comissao","financeiro","pendentes","aprovadas"),
+  "a tela de ganhos/financeiro",
+  "Comissão só vira recebida quando o marketplace confirma a venda; pendente/aprovada/cancelada aparece aí separada, sem estimativa fingindo recebimento."),
+ (("vitrine","comprar oferta","ofertas do dia"),
+  "a vitrine de ofertas",
+  "Na vitrine o cliente clica em Comprar Oferta e compra no marketplace pelo seu link de afiliado; compartilhe o link da sua vitrine nas redes."),
+]
+
+def _analise_print(ocr):
+    linhas=_limpar_ocr(ocr); texto=" ".join(linhas); t=_sem_acento(texto)
+    tela=orientacao=""
+    for chaves,nome,ajuda in _TELAS_PRINT:
+        if any(k in t for k in chaves): tela,orientacao=nome,ajuda; break
+    erro=any(k in t for k in ("erro","travou","nao funciona","falha","nao abre","tela branca","nao salva","nao carrega","invalid","negado"))
+    # trechos citáveis: linhas com letras, sem repetir o próprio chat longo
+    trechos=[l for l in linhas if sum(c.isalpha() for c in l)>=4][:6]
+    return {"linhas":linhas,"texto":texto,"tela":tela,"orientacao":orientacao,"erro":erro,"trechos":trechos}
+
+def _prefixo_anexo(anexo, ocr=""):
     fmt = {"image/jpeg": "JPG", "image/png": "PNG",
            "image/webp": "WebP"}[anexo["content_type"]]
     kb = max(1, round(anexo["size"] / 1024))
-    return (f"📷 Recebi sua foto/print e analisei o que dá para conferir "
-            f"aqui: {fmt} {anexo['width']}×{anexo['height']}, {kb} KB, "
-            f"guardado nesta conversa. Eu não tenho visão externa para "
-            f"ler o conteúdo da imagem neste atendimento automático, "
-            f"então não vou fingir que vi o print — quem vê a imagem é o "
-            f"administrador Renilson. Pelo seu texto: ")
-
+    a=_analise_print(ocr)
+    if a["trechos"]:
+        citados="; ".join("“"+x+"”" for x in a["trechos"][:5])
+        tela=f" Você está em {a['tela']}." if a["tela"] else ""
+        return (f"👀 Li seu print ({fmt} {anexo['width']}×{anexo['height']}, {kb} KB). "
+                f"Na imagem aparece: {citados}.{tela} ")
+    return (f"📷 Recebi seu print ({fmt} {anexo['width']}×{anexo['height']}, {kb} KB), "
+            "mas não consegui ler texto nele (foto sem texto, borrada ou leitura indisponível neste aparelho), "
+            "então não vou fingir que li. O print ficou guardado para o administrador Renilson ver. Pelo seu texto: ")
 
 def _sem_acento(t):
     return "".join(c for c in unicodedata.normalize("NFKD", (t or "").lower())
@@ -3153,24 +3202,44 @@ def minha_ideia(b: IdeaIn, authorization: str | None = Header(None)):
     with Session() as s:
         u = s.query(User).filter_by(username=p["sub"]).first()
         texto = b.texto.strip()
+        ocr = (b.anexo_ocr or "").strip()[:12000] if anexo else ""
+        analise = _analise_print(ocr) if anexo else None
         if anexo and len(texto) < 3:
             texto = "📷 Foto/print anexado (sem texto)."
-            resp = (_prefixo_anexo(anexo) +
-                    "me conte em qual tela você está e o que aconteceu "
-                    "(erro, dúvida ou ideia). Registrei como pendente "
-                    "para o administrador Renilson ver a imagem e "
-                    "decidir; se for erro/bug, é reparo automático sem "
-                    "autorização.")
-            tipo, tema = "ideia", None
+            if analise and analise["erro"]:
+                resp = (_prefixo_anexo(anexo, ocr) +
+                        "🔧 Pelo texto do print isso é erro/bug: reparo automático, "
+                        "sem autorização do administrador. Já registrei em reparo e o "
+                        "Renilson é avisado; quando concluir, você é avisado aqui.")
+                tipo, tema = "reparo", None
+            elif analise and analise["tela"]:
+                resp = (_prefixo_anexo(anexo, ocr) + analise["orientacao"] +
+                        " Se travar em algum botão dessa tela, me diga qual que eu resolvo com você.")
+                tipo, tema = "duvida", None
+            elif analise and analise["trechos"]:
+                resp = (_prefixo_anexo(anexo, ocr) +
+                        "Me diga o que você quer fazer nessa tela (ou o que deu errado) "
+                        "que eu respondo pelo que está no print. O administrador Renilson também pode ver a imagem.")
+                tipo, tema = "duvida", None
+            else:
+                resp = (_prefixo_anexo(anexo, ocr) +
+                        "me conte em qual tela você está e o que aconteceu "
+                        "(erro, dúvida ou ideia). Registrei como pendente "
+                        "para o administrador Renilson ver a imagem e "
+                        "decidir; se for erro/bug, é reparo automático sem "
+                        "autorização.")
+                tipo, tema = "ideia", None
         else:
             resp, tipo, tema = rafael(texto)
             if anexo:
-                resp = _prefixo_anexo(anexo) + resp
-                if tipo == "duvida":
-                    resp += (" Guardei o print e registrei para o "
-                             "administrador Renilson ver a imagem.")
+                resp = _prefixo_anexo(anexo, ocr) + resp
+                if analise and analise["orientacao"] and tipo == "duvida":
+                    resp += " " + analise["orientacao"]
+                if analise and analise["erro"] and tipo == "duvida":
+                    resp += (" No print também aparece sinal de erro: se travou, "
+                             "me confirme que deixo em reparo automático sem autorização.")
         ideia = None
-        if (tipo in ("ideia", "fora", "reparo", "feito") or anexo) and p["role"] != "Administrador":
+        if (tipo in ("ideia", "fora", "reparo", "feito") or (anexo and not ocr)) and p["role"] != "Administrador":
             status = {"ideia": "pendente", "fora": "pendente",
                       "reparo": "reparo", "feito": "feita",
                       "duvida": "pendente"}[tipo]
@@ -3190,7 +3259,7 @@ def minha_ideia(b: IdeaIn, authorization: str | None = Header(None)):
                 filename=anexo["filename"],
                 content_type=anexo["content_type"], size=anexo["size"],
                 width=anexo["width"], height=anexo["height"],
-                data=anexo["data"])
+                data=anexo["data"], ocr_text=ocr)
             s.add(anexo_row); s.flush()
         out = {"ok": True, "resposta": resp, "tipo": tipo,
                "tema": u.theme or "", "anexo": _anexo_out(anexo_row),

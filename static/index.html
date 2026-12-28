@@ -99,7 +99,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.6</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.7</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -118,7 +118,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.6</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.7</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -376,13 +376,13 @@ function escolherAnexoIdeia(input){const f=input.files&&input.files[0];if(!f)ret
  const tipos=['image/jpeg','image/png','image/webp'];
  if(!tipos.includes(f.type)&&!/\.(jpe?g|png|webp)$/i.test(f.name)){toast('Só foto/print em JPG, PNG ou WebP.');input.value='';return}
  if(f.size>3*1024*1024){toast('Foto/print maior que 3 MB. Mande uma imagem menor.');input.value='';return}
- const rd=new FileReader();rd.onload=()=>{anexoIdeia={nome:f.name,base64:rd.result};
+ const rd=new FileReader();rd.onload=()=>{anexoIdeia={nome:f.name,base64:rd.result,file:f};
   const w=$('anexoPreview');if(w)w.innerHTML=`<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><img src="${rd.result}" alt="Prévia da foto/print" style="width:72px;height:72px;object-fit:cover;border-radius:10px"><span>📎 ${esc(f.name)}<br><small>Prévia — toque Enviar para mandar</small></span><button type="button" class="sec" onclick="removerAnexoIdeia()">✖ Remover</button></div>`};
  rd.readAsDataURL(f)}
 function removerAnexoIdeia(){anexoIdeia=null;const w=$('anexoPreview');if(w)w.innerHTML='';const i=$('ideia_anexo');if(i)i.value=''}
 async function vMinhaIdeia(){let items=[];try{items=(await api('/api/minha-ideia')).items}catch(e){}
  $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">💬 CHAT COM RAFAEL — atendimento do vendedor</h3>
- <p><small>Vendedor, converse aqui com o Rafael: solicite, peça para mudar algo na sua conta ou tire dúvida que ele responde. O Rafael atende só sistema, configuração e programação, faz na hora o tema individual claro da sua conta e responde dúvidas. <b>Erro/bug é reparo automático, sem autorização</b> — o Renilson é avisado do reparo. Autorização só para mudança de formulário/programação/coisa diferente, sem promessa de preço ou prazo. Foto/print JPG/PNG/WebP até 3 MB pelo botão + 📎.</small></p>
+ <p><small>Vendedor, converse aqui com o Rafael: solicite, peça para mudar algo na sua conta ou tire dúvida que ele responde. O Rafael atende só sistema, configuração e programação, faz na hora o tema individual claro da sua conta e responde dúvidas. <b>Erro/bug é reparo automático, sem autorização</b> — o Renilson é avisado do reparo. Autorização só para mudança de formulário/programação/coisa diferente, sem promessa de preço ou prazo. Foto/print JPG/PNG/WebP até 3 MB pelo botão + 📎 — <b>o Rafael lê o print</b> e responde pelo que está na tela.</small></p>
  <div id="chatIdeia" style="max-height:46vh;overflow:auto;padding:6px 2px">
  ${items.map(c=>`<div style="display:flex;justify-content:${c.sender==='cliente'?'flex-end':'flex-start'};margin:8px 0">
    <div style="max-width:85%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;line-height:1.45;${c.sender==='cliente'?'background:#f59e0b;color:#111827':'background:#eef4ff;color:#0f2a52'}">
@@ -409,7 +409,7 @@ function bolhaChatHtml(c){return `<div style="display:flex;justify-content:${c.s
  <div style="max-width:86%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;line-height:1.45;${c.sender==='cliente'?'background:#f59e0b;color:#111827':'background:#eef4ff;color:#0f2a52'}">
  <small style="font-weight:900;opacity:.75">${c.sender==='cliente'?'Você':c.sender==='admin'?'Administrador Renilson':'Rafael'}</small><br>${esc(c.texto)}${imgAnexoChat(c)}</div></div>`}
 async function carregarChatWin(){try{const d=await api('/api/minha-ideia');
- $('chatWinMsgs').innerHTML=(d.items||[]).map(bolhaChatHtml).join('')||'<p class="empty">Olá! Escreva, fale no microfone ou anexe foto/arquivo pelo clipe 📎. Eu respondo aqui.</p>';
+ $('chatWinMsgs').innerHTML=(d.items||[]).map(bolhaChatHtml).join('')||'<p class="empty">Olá! Escreva, fale no microfone ou anexe foto/print pelo clipe 📎 — eu leio o print e respondo pelo que está na tela.</p>';
  }catch(e){$('chatWinMsgs').innerHTML='<p class="empty">'+esc(e.message)+'</p>'}
  const c=$('chatWinMsgs');c.scrollTop=c.scrollHeight;carregarAnexosChat()}
 function abrirChatBolinha(){const j=$('chatJanela');const abrir=j.style.display!=='flex';
@@ -420,12 +420,38 @@ function escolherAnexoChatWin(input){const f=input.files&&input.files[0];if(!f)r
  const tipos=['image/jpeg','image/png','image/webp'];
  if(!tipos.includes(f.type)&&!/\.(jpe?g|png|webp)$/i.test(f.name)){toast('Só foto/arquivo de imagem JPG, PNG ou WebP.');input.value='';return}
  if(f.size>3*1024*1024){toast('Foto/arquivo maior que 3 MB. Mande uma imagem menor.');input.value='';return}
- const rd=new FileReader();rd.onload=()=>{anexoChatWin={nome:f.name,base64:rd.result};
+ const rd=new FileReader();rd.onload=()=>{anexoChatWin={nome:f.name,base64:rd.result,file:f};
   $('chatWinPreview').innerHTML=`<div style="display:flex;gap:9px;align-items:center;margin:6px 0"><img src="${rd.result}" alt="Prévia do anexo" style="width:58px;height:58px;object-fit:cover;border-radius:10px"><span>📎 ${esc(f.name)}</span><button type="button" class="sec sm" onclick="anexoChatWin=null;$('chatWinPreview').innerHTML='';$('chatWin_anexo').value=''">✖</button></div>`};
  rd.readAsDataURL(f)}
+
+/* Rafael lê o print: OCR português no aparelho (Tesseract.js), texto vai
+   junto do anexo e o Rafael responde pelo que está na tela. Se a leitura
+   falhar, envia sem OCR e o servidor diz honestamente que não leu. */
+let _ocrWorker=null,_ocrCarregando=null;
+async function _carregarOCR(){
+ if(window.Tesseract)return window.Tesseract;
+ if(!_ocrCarregando)_ocrCarregando=new Promise((res,rej)=>{
+  const sc=document.createElement('script');
+  sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+  sc.onload=()=>res(window.Tesseract);sc.onerror=()=>rej(new Error('OCR indisponível'));
+  document.head.appendChild(sc)});
+ return _ocrCarregando}
+async function lerPrintOCR(anexo,avisar){
+ try{
+  if(avisar)avisar();
+  const T=await _carregarOCR();
+  if(!_ocrWorker)_ocrWorker=await T.createWorker('por');
+  const fonte=anexo.file||anexo.base64;
+  const r=await Promise.race([_ocrWorker.recognize(fonte),
+   new Promise((_,rej)=>setTimeout(()=>rej(new Error('tempo de leitura')),90000))]);
+  return ((r&&r.data&&r.data.text)||'').trim().slice(0,12000);
+ }catch(e){return ''}}
 async function enviarChatWin(){const texto=$('chatWin_texto').value.trim();
  if(texto.length<3&&!anexoChatWin)return toast('Escreva, fale ou anexe foto/arquivo primeiro.');
- try{const corpo={texto};if(anexoChatWin){corpo.anexo_nome=anexoChatWin.nome;corpo.anexo_base64=anexoChatWin.base64}
+ try{const corpo={texto};
+  if(anexoChatWin){corpo.anexo_nome=anexoChatWin.nome;corpo.anexo_base64=anexoChatWin.base64;
+   corpo.anexo_ocr=await lerPrintOCR(anexoChatWin,()=>$('chatWinMsgs').insertAdjacentHTML('beforeend','<p id="chatWinLendo"><span class="bolinha-gerando"></span><b>👀 Rafael está lendo seu print…</b></p>'));
+   const lendo=$('chatWinLendo');if(lendo)lendo.remove()}
   $('chatWinMsgs').insertAdjacentHTML('beforeend','<p><span class="bolinha-gerando"></span><b>Rafael está respondendo…</b></p>');
   const d=await api('/api/minha-ideia',{method:'POST',body:JSON.stringify(corpo)});
   anexoChatWin=null;$('chatWin_texto').value='';$('chatWinPreview').innerHTML='';$('chatWin_anexo').value='';
@@ -434,7 +460,9 @@ async function enviarChatWin(){const texto=$('chatWin_texto').value.trim();
 function atalhoChat(t){const i=$('ideia_texto');if(i){i.value=t;i.focus()}}
 async function enviarMinhaIdeia(){const texto=$('ideia_texto').value.trim();
  if(texto.length<3&&!anexoIdeia)return toast('Escreva, fale ou anexe uma foto/print primeiro.');
- try{const corpo={texto};if(anexoIdeia){corpo.anexo_nome=anexoIdeia.nome;corpo.anexo_base64=anexoIdeia.base64}
+ try{const corpo={texto};
+  if(anexoIdeia){corpo.anexo_nome=anexoIdeia.nome;corpo.anexo_base64=anexoIdeia.base64;
+   toast('👀 Rafael está lendo seu print…');corpo.anexo_ocr=await lerPrintOCR(anexoIdeia)}
   const d=await api('/api/minha-ideia',{method:'POST',body:JSON.stringify(corpo)});anexoIdeia=null;
   if(d.tema!==undefined&&me&&!me.is_admin){me.tema=d.tema;aplicarTema(d.tema)}
   toast(d.tipo==='feito'?'✅ Feito na sua conta!':d.tipo==='reparo'?'🔧 Reparo automático — Renilson avisado.':d.tipo==='ideia'?'✅ Registrado para o administrador Renilson.':'✅ Rafael respondeu.');

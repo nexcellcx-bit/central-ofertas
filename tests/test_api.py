@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.6'
+ assert c.get('/health').json()['versao']=='2.4.7'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.6'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.7'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -133,7 +133,7 @@ def test_minha_ideia_anexo_e_reparo():
  r=c.post('/api/minha-ideia',headers=h,json={'texto':'Deu erro e travou na tela de ofertas','anexo_nome':'print erro.png','anexo_base64':'data:image/png;base64,'+b64})
  assert r.status_code==201,r.text
  d=r.json();assert d['tipo']=='reparo' and d['ideia']['status']=='reparo'
- assert 'visão externa' in d['resposta'] and '2×3' in d['resposta']
+ assert 'não consegui ler texto' in d['resposta'] and '2×3' in d['resposta']
  anexo=d['anexo'];assert anexo['tipo']=='image/png' and anexo['largura']==2 and anexo['altura']==3
  url='/api/minha-ideia/anexos/'+str(anexo['id'])
  assert c.get(url,headers=h).content==png
@@ -598,3 +598,27 @@ def test_campo_link_ml_topo_minhas_ofertas():
  assert html.index('Adicionar produto do Mercado Livre') < html.index('id="o_title"')
  assert '🚀 Divulgar TODOS de uma vez' in html
  assert 'ml_link_painel' not in html and 'ml_link_divulgar' not in html
+
+
+def test_rafael_le_print_ocr_e_responde_pela_tela():
+ r=c.post('/api/login',json={'username':'a@a.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ png=_png_teste(108,240);b64='data:image/png;base64,'+base64.b64encode(png).decode()
+ # cenario da captura do Renilson: print da tela Criar divulgacao, sem texto
+ ocr=("Criar divulgação\nDivulgar TODOS de uma vez\nEnviados 0\nNa fila 0\n"
+      "Falta compartilhar 0\nInstagram\nFacebook\nGERAR ANÚNCIOS DE TODOS E AGENDAR\nLog de envio")
+ d=c.post('/api/minha-ideia',headers=h,json={'texto':'','anexo_nome':'print.png','anexo_base64':b64,'anexo_ocr':ocr}).json()
+ assert d['tipo']=='duvida',d
+ assert 'Li seu print' in d['resposta'] and 'Criar divulgação' in d['resposta']
+ assert 'visão externa' not in d['resposta'] and 'não vou fingir que vi' not in d['resposta']
+ assert d['anexo']['ocr_texto']==ocr
+ # print com erro legivel -> reparo automatico
+ d=c.post('/api/minha-ideia',headers=h,json={'texto':'','anexo_nome':'erro.png','anexo_base64':b64,
+  'anexo_ocr':'Erro ao salvar\nAlgo deu errado\nTentar novamente'}).json()
+ assert d['tipo']=='reparo' and 'Li seu print' in d['resposta']
+ # print sem texto legivel -> honesto, nao finge
+ d=c.post('/api/minha-ideia',headers=h,json={'texto':'','anexo_nome':'foto.png','anexo_base64':b64,'anexo_ocr':''}).json()
+ assert 'não consegui ler texto' in d['resposta']
+ html=c.get('/').text
+ for m in ['lerPrintOCR','Rafael está lendo seu print','tesseract.js@5','anexo_ocr',"createWorker('por')"]:
+  assert m in html,m

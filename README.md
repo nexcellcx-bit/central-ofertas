@@ -1,5 +1,7 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
+Versão 2.4.7 — Rafael LÊ o print anexado no chat (OCR português no aparelho, Tesseract.js): cita o que aparece na imagem, reconhece a tela (divulgação, Minhas ofertas, plataformas, login, ganhos), responde/orienta pelo conteúdo e erro legível entra em reparo automático. Sem texto legível, diz honestamente que não leu e o administrador vê a imagem. Texto lido guardado junto do anexo isolado.
+
 Versão 2.4.6 — campo do link do Mercado Livre no topo de Minhas ofertas (➕ Adicionar produto do Mercado Livre); tela Criar divulgação mantida como antes.
 
 Versão 2.4.2 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
@@ -18,8 +20,8 @@ autorização só para mudança de formulário/programação/coisa diferente.
 Foto/print pelo botão + 📎 (JPG/PNG/WebP até 3 MB, prévia, magic bytes e
 dimensões conferidos no servidor, guardado no banco isolado por
 cliente/tenant — só dono e administrador veem, outro cliente 403);
-Rafael confere formato/dimensões/tamanho e o texto, sem fingir visão
-externa da imagem. Tema individual por conta.
+Rafael lê o texto do print (OCR português no aparelho) e responde pelo
+conteúdo da tela; sem texto legível, avisa sem fingir leitura. Tema individual por conta.
 
 Vitrine pública por loja `?loja=<slug>` (cliente vê sem login), busca/
 categorias/marketplaces/cupons, comparador por grupo, alerta de preço, clique
