@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.4'
+ assert c.get('/health').json()['versao']=='2.4.5'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.4'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.5'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -571,3 +571,19 @@ def test_bolinha_janela_conversa_admin_e_vendedor():
  assert d.json()['resposta'] and d.json()['ideia'] is None
  msgs=c.get('/api/minha-ideia',headers=h).json()['items']
  assert msgs[-1]['sender']=='rafael'
+
+
+def test_chat_responde_envio_mercado_livre():
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ for q in ['Como fico sabendo se o envio do mercado livre foi enviado?',
+           'Como sei se ja foi enviado?', 'Onde vejo o log de envio?',
+           'O anuncio esta na fila?']:
+  d=c.post('/api/minha-ideia',headers=h,json={'texto':q}).json()
+  assert d['tipo']=='duvida' and 'Enviados' in d['resposta']
+  assert 'Encaminhei' not in d['resposta']
+ # so estrutura vai ao administrador; resto responde
+ d=c.post('/api/minha-ideia',headers=h,json={'texto':'Quero mudar o formulario com campo novo'}).json()
+ assert d['tipo']=='ideia' and 'administrador' in d['resposta']
+ d=c.post('/api/minha-ideia',headers=h,json={'texto':'Preciso de ajuda com isso aqui'}).json()
+ assert d['tipo']=='duvida' and 'Encaminhei' not in d['resposta']

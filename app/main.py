@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.4"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.5"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -2957,14 +2957,33 @@ def rafael(texto):
                    "alcancar", "pessoas", "anuncio", "vitrine", "plataforma",
                    "shopee", "aliexpress", "amazon", "awin", "hotmart",
                    "magalu", "americanas", "shein", "automatico",
-                   "automatica", "sincroniz", "descricao", "chat", "rafael")
+                   "automatica", "sincroniz", "descricao", "chat", "rafael",
+                   "envio", "enviado", "enviada", "enviar", "mercado livre",
+                   "mercadolivre", "fila", "log", "agend", "compartilh",
+                   "publica", "postar", "postagem", "venda", "ganho",
+                   "financeiro", "painel", "tela", "botao", "menu",
+                   "clicar", "toque", "tocar", "abrir", "fechar", "salvar",
+                   "cadastrar", "importar", "exportar", "relatorio",
+                   "dashboard", "estoque", "pedido", "cliente", "conta",
+                   "acesso", "entrar", "sair", "atualizar", "versao",
+                   "facebook", "tiktok", "telegram", "youtube", "pinterest",
+                   "threads", "rede", "canal", "campanha", "piloto",
+                   "anuncio", "divulgacao", "ofertas", "produtos")
     saudacao = t.strip() in ("oi", "ola", "bom dia", "boa tarde",
                              "boa noite", "oi rafael", "ola rafael",
                              "obrigado", "obrigada", "valeu")
     if not contexto and not saudacao:
-        return ("Meu atendimento é só sistema, configuração e programação. "
-                "Encaminhei ao administrador Renilson sem responder outro "
-                "assunto.", "fora", None)
+        # Regra do Renilson: só estrutura do sistema (formulário/
+        # programação/coisa diferente) vai ao administrador; o resto
+        # o Rafael responde aqui na hora.
+        return ("Posso ajudar aqui mesmo: uso do sistema, envio e "
+                "divulgação de ofertas, cadastro nas plataformas, "
+                "comissões, vitrine e configurações da sua conta. "
+                "Me conte o que você quer fazer ou em qual tela está "
+                "— pode mandar foto/print pelo clipe 📎. Só mudança "
+                "de estrutura do sistema (formulário, programação ou "
+                "função nova) precisa da autorização do administrador "
+                "Renilson.", "duvida", None)
     if tem("quanto custa", "qual o preco", "qual preco", "preco do plano",
            "valor do plano", "mensalidade", "desconto", "promocao"):
         return ("Sobre valores eu não posso afirmar nem prometer nada por "
@@ -3048,6 +3067,22 @@ def rafael(texto):
                 "agenda todos de uma vez. Se travar em alguma tela, "
                 "mande foto/print pelo clipe 📎 que eu resolvo com "
                 "você.", "duvida", None)
+    # envio/divulgacao: pergunta de sistema, responde com status/log
+    if tem("envio", "enviado", "enviada", "foi enviado", "ja foi",
+           "saber se", "como sei", "como fico sabendo", "status do envio",
+           "log de envio", "na fila", "falta compartilhar"):
+        return ("Isso é do sistema, eu respondo aqui: abra Criar "
+                "divulgação e veja o resumo no topo — ✅ Enviados, "
+                "🟡 Na fila e 🟠 Falta compartilhar — e o log de envio "
+                "logo abaixo. Só conta como enviado quando a rede "
+                "social confirma a publicação ou você toca em Já "
+                "compartilhei depois de postar; na fila ou falta "
+                "compartilhar = ainda não foi. O produto do Mercado "
+                "Livre é divulgado nas redes que você marcou "
+                "(Instagram, Facebook, WhatsApp etc.); a compra acontece "
+                "no Mercado Livre pelo seu link de afiliado. Se algum "
+                "anúncio estiver parado, me mande foto/print pelo clipe "
+                "📎 que eu confiro com você.", "duvida", None)
     # vendedor: ajuda pratica de divulgacao, resposta na hora
     if tem("como divulgar", "divulgar", "alcancar", "mais pessoas",
            "redes sociais", "instagram", "whatsapp"):
@@ -3098,11 +3133,14 @@ def rafael(texto):
                 "automático sem autorização; mudança de formulário/"
                 "programação/coisa diferente só depois que o "
                 "administrador Renilson autoriza.", "duvida", None)
-    return ("Registrei e encaminhei ao administrador Renilson. Meu "
-            "atendimento é somente sistema, configuração, programação e "
-            "uso; dúvida de tela eu respondo na hora, tema claro da sua "
-            "conta eu faço já, erro/bug é reparo automático e mudança "
-            "diferente aguarda autorização.", "ideia", None)
+    return ("Respondo aqui: dúvida de uso, envio, divulgação, "
+            "plataformas e configuração da sua conta eu resolvo na "
+            "hora; tema claro da sua conta eu faço já e erro/bug é "
+            "reparo automático. Só mudança de estrutura do sistema "
+            "(formulário, programação ou função nova) aguarda a "
+            "autorização do administrador Renilson. Me conte em qual "
+            "tela você está ou mande foto/print pelo clipe 📎.",
+            "duvida", None)
 
 
 @app.post("/api/minha-ideia", status_code=201)
