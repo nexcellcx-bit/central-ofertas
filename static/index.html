@@ -124,7 +124,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.8.3</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.8.4</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -148,7 +148,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.8.3</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.8.4</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -994,7 +994,7 @@ async function publicarTesteMeta(btn){const box=$('teste_meta_result');
 async function vDivulgar(){let ofs=[],resumo={},log=[],meta={};try{ofs=(await api('/api/produtos')).items}catch(e){}try{const pp=await api('/api/publicacoes');resumo=pp.resumo||{};log=pp.log||[];meta=pp.meta||{}}catch(e){}
  $('view').innerHTML=`<div class="card" style="border:2px solid #f97316"><h2 style="margin-top:0">📣 ENVIO EM MASSA — Divulgar TODOS de uma vez</h2>
  <p>Um toque gera os anúncios dos <b>${ofs.length} produto(s)</b> e coloca na fila, sem repetir quem já está nela. Depois aparece <b>em quais páginas foi anunciado</b>, com horário e log — toque numa página para ver as divulgações dela.</p>
- ${meta.conectado&&meta.instagram_conectado?`<div class="resultado-envio ok"><b>🟢 Facebook + Instagram conectados</b><p>Facebook/Instagram da fila já estão agendados para postar sozinhos. Para provar agora:</p><button type="button" id="btn_teste_meta" onclick="publicarTesteMeta(this)" style="font-size:18px;padding:16px 22px;width:100%">🚀 Publicar 1 produto de teste agora (Facebook + Instagram)</button><div id="teste_meta_result"></div></div>`:''}${resumoEnvioHtml(resumo)}
+ ${meta.conectado&&meta.instagram_conectado?`<div class="resultado-envio ok"><b>🟢 Facebook + Instagram conectados</b><p>Facebook/Instagram da fila já estão agendados para postar sozinhos, com arte completa: foto grande, preço em verde, desconto e logo Ideia Shop. No Facebook o link da oferta vai clicável no texto; no Instagram a imagem não é clicável (regra do Instagram), então a arte chama para o link na bio e, havendo mais fotos cadastradas, vira carrossel com as fotos do produto. Para provar agora:</p><button type="button" id="btn_teste_meta" onclick="publicarTesteMeta(this)" style="font-size:18px;padding:16px 22px;width:100%">🚀 Publicar 1 produto de teste agora (Facebook + Instagram)</button><div id="teste_meta_result"></div></div>`:''}${resumoEnvioHtml(resumo)}
  <label>📲 Para quais plataformas mandar? (marque as que quiser)</label>${canaisCheck('todos')}
  <label>Campo do envio em massa — nome da campanha</label><input id="todos_campanha" value="Divulgação em massa">
  <label>Horário do envio</label><select id="todos_intervalo"><option value="auto" selected>⏰ Horário automático — 09:00, 12:00 e 19:00</option><option value="15">Um anúncio a cada 15 minutos</option><option value="30">Um anúncio a cada 30 minutos</option><option value="60">Um anúncio a cada 1 hora</option><option value="120">Um anúncio a cada 2 horas</option><option value="180">Um anúncio a cada 3 horas</option></select>

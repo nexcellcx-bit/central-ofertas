@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.3'
+ assert c.get('/health').json()['versao']=='2.8.4'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.3'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.4'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.3'
+ diag=diag.json();assert diag['versao']=='2.8.4'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.3'
+ assert c.get('/health').json()['versao']=='2.8.4'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -675,7 +675,9 @@ def test_meta_facebook_instagram_automatico_260():
  assert 'TOKEN-TESTE-NAO-REAL' not in c.get('/api/redes-sociais',headers=h).text
  # generico nao sobrescreve Meta
  assert c.put('/api/redes-sociais',headers=h,json={'platform':'Facebook','credentials':'x'}).status_code==400
- original=main._meta_graph
+ original=main._meta_graph;original_foto=main._arte_baixar_foto
+ from PIL import Image as _Img260
+ main._arte_baixar_foto=lambda url:_Img260.new('RGB',(800,800),(240,240,240))
  try:
   def graph_erro(method,path,token,params=None):
    raise HTTPException(502,'A Meta recusou: token inválido (código 190).')
@@ -715,7 +717,7 @@ def test_meta_facebook_instagram_automatico_260():
   chat=c.post('/api/minha-ideia',headers=h,json={'texto':'Como conectar Facebook e Instagram para postar automático?'})
   assert 'Redes sociais' in chat.json()['resposta'] and 'WhatsApp' in chat.json()['resposta']
  finally:
-  main._meta_graph=original
+  main._meta_graph=original;main._arte_baixar_foto=original_foto
 
 def test_27_clique_origem_financeiro_periodos_arte_e_senha():
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});h={'Authorization':'Bearer '+r.json()['token']}
@@ -1061,7 +1063,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.3'
+ assert c.get('/health').json()['versao']=='2.8.4'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1150,7 +1152,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.3'
+ assert c.get('/health').json()['versao']=='2.8.4'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1219,7 +1221,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.3'
+ assert c.get('/health').json()['versao']=='2.8.4'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1260,6 +1262,8 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  h=novo('teste283@example.com','Loja Teste 283','(99) 97777-6283')
  passado_id=preparar(h,'a283')
  monkeypatch.setattr(main,'_meta_graph',graph_base)
+ from PIL import Image as _Img
+ monkeypatch.setattr(main,'_arte_baixar_foto',lambda url:_Img.new('RGB',(800,800),(240,240,240)))
  t=c.post('/api/redes-sociais/meta/testar',headers=h,json={});assert t.status_code==200,t.text
  d=c.get('/api/publicacoes',headers=h).json()
  fb_ig=[x for x in d['items'] if x['channel'] in ('Facebook','Instagram')]
@@ -1295,3 +1299,71 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  assert por_canal['Instagram']['ok'] is False and por_canal['Instagram']['status']=='erro'
  assert 'NÃO foi' in por_canal['Instagram']['mensagem']
  assert j2['resumo']['enviados']==1
+
+def test_284_arte_publicacao_preco_carrossel(monkeypatch):
+ import app.main as main, io
+ from PIL import Image
+ from fastapi import HTTPException
+ assert c.get('/health').json()['versao']=='2.8.4'
+ html=c.get('/').text
+ assert 'arte completa' in html and 'imagem não é clicável' in html
+ for k in list(main.attempts):
+  if k.startswith('cadastro:'):main.attempts[k]=[]
+ r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Arte 284','email':'arte284@example.com',
+  'whatsapp':'(99) 97777-6285','senha':'senha123','repita_senha':'senha123','desejo':'arte'})
+ assert r.status_code==201,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ fotos=['https://example.com/panela1.jpg','https://example.com/panela2.jpg','https://example.com/panela3.jpg']
+ o=c.post('/api/ofertas',headers=h,json={'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono',
+  'marketplace':'Mercado Livre','price':289.99,'old_price':899.99,'image_url':fotos[0],'images':fotos,
+  'affiliate_url':'https://meli.la/arte284','commission_rate':12})
+ assert o.status_code==201,o.text;oid=o.json()['id']
+ monkeypatch.setattr(main,'_arte_baixar_foto',lambda url:Image.new('RGB',(900,700),(235,235,235)))
+ arte=c.get(f'/api/arte-publicacao/{oid}.jpg',params={'canal':'Instagram'})
+ assert arte.status_code==200 and arte.headers['content-type'].startswith('image/jpeg')
+ img=Image.open(io.BytesIO(arte.content));assert img.size==(1080,1080)
+ # sem preco/sem foto: aviso honesto, nada inventado
+ with main.Session() as ss:
+  oferta=ss.query(main.Offer).get(oid)
+  oferta.price=0;ss.commit()
+  try:
+   main._gerar_arte_publicacao(oferta,'Instagram',foto=Image.new('RGB',(100,100)))
+   raise AssertionError('deveria recusar sem preco')
+  except HTTPException as e:assert 'sem preço' in e.detail
+  oferta.price=289.99;oferta.image_url='';ss.commit()
+  try:
+   main._gerar_arte_publicacao(oferta,'Instagram')
+   raise AssertionError('deveria recusar sem foto')
+  except HTTPException as e:assert 'sem foto' in e.detail
+  oferta.image_url=fotos[0];ss.commit()
+ # publicacao com mocks: FB arte+link clicavel, IG carrossel arte+fotos
+ d=c.post('/api/publicacoes/divulgar-todos',headers=h,json={'channels':['Facebook','Instagram'],
+  'horario_automatico':1,'campaign':'Arte 284'})
+ assert d.status_code==201,d.text
+ c.put('/api/redes-sociais/meta',headers=h,json={'page_id':'222','page_name':'Ideia Shop',
+  'handle':'@conexcell_cx','page_access_token':'PAGE-TOKEN-284'})
+ chamadas=[]
+ def graph(method,path,token,params=None):
+  chamadas.append((method,path,dict(params or {})))
+  if method=='GET' and path=='222':
+   return {'id':'222','name':'Ideia Shop','instagram_business_account':{'id':'333','username':'conexcell_cx'}}
+  if path=='222/photos':return {'id':'foto284','post_id':'222_284'}
+  if path=='333/media':
+   if params.get('is_carousel_item'):return {'id':'filho'+str(len(chamadas))}
+   return {'id':'container284'}
+  if method=='GET':return {'status_code':'FINISHED','permalink':'https://www.instagram.com/p/arte284/'}
+  if path=='333/media_publish':return {'id':'ig284'}
+  raise AssertionError((method,path))
+ monkeypatch.setattr(main,'_meta_graph',graph)
+ assert c.post('/api/redes-sociais/meta/testar',headers=h,json={}).status_code==200
+ teste=c.post('/api/publicacoes/teste-meta',headers=h,json={})
+ assert teste.status_code==200 and teste.json()['ok'] is True,teste.text
+ fb=[x for x in chamadas if x[1]=='222/photos'][0][2]
+ assert '/api/arte-publicacao/' in fb['url'] and 'canal=Facebook' in fb['url']
+ assert 'R$ 289,99' in fb['caption'] and '/ir/' in fb['caption'] and 'Link de afiliado' in fb['caption']
+ filhos=[x[2]['image_url'] for x in chamadas if x[1]=='333/media' and x[2].get('is_carousel_item')]
+ assert len(filhos)==4 and '/api/arte-publicacao/' in filhos[0] and filhos[1:]==fotos
+ carrossel=[x[2] for x in chamadas if x[1]=='333/media' and x[2].get('media_type')=='CAROUSEL'][0]
+ assert carrossel['children'].count(',')==3
+ assert 'R$ 289,99' in carrossel['caption'] and 'link na bio' in carrossel['caption']
+ assert 'Link de afiliado' in carrossel['caption']
