@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.2"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.3"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -4175,13 +4175,13 @@ def _pub_resumo(rows):
  "na_fila":sum(1 for r in rows if _pub_grupo(r)=="na_fila"),
  "falta_compartilhar":sum(1 for r in rows if _pub_grupo(r)=="falta_compartilhar"),
  "cancelados_pausados":sum(1 for r in rows if _pub_grupo(r)=="cancelados_pausados")}
-def _pub_dict(r,logs=None):
+def _pub_dict(r,logs=None,meta_canais=None):
  base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
  d={"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
  "created_at":r.created_at.isoformat() if r.created_at else None,"external_id":getattr(r,"external_id","") or "","external_url":getattr(r,"external_url","") or "",
-  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),**_pub_estado(r)}
+  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),"meta_conectado":bool(meta_canais and r.channel in meta_canais),**_pub_estado(r)}
  if logs is not None:d["log"]=[_log_dict(x) for x in logs]
  return d
 def _campaign_dict(r):
@@ -4458,6 +4458,29 @@ def _meta_graph(method,path,token,params=None):
   msg=err.get("message") or f"HTTP {status}";code=err.get("code","")
   raise HTTPException(502,f"A Meta recusou: {msg}"+(f" (código {code})" if code else "")+". Confira token da Página, permissões e vínculo Página/Instagram.")
  return data if isinstance(data,dict) else {}
+def _meta_canais_conectados(s,tid):
+ return {x for x in ("Facebook","Instagram") if (r:=_meta_row(s,tid,x)) and r.status=="conectado"}
+def _reclassificar_publicacoes_meta(s,tid):
+ """Facebook/Instagram conectados: itens criados antes da conexão saem de
+ 'falta compartilhar' para a fila agendada. Horário futuro é mantido;
+ horário passado/sem horário vai para os próximos 09:00/12:00/19:00
+ (America/Fortaleza), um por horário em cada rede, sem disparar fora de hora.
+ Threads e outras redes sem conexão não são tocados."""
+ canais=_meta_canais_conectados(s,tid)
+ if not canais:return 0
+ rows=s.query(Publication).filter(Publication.tenant_id==tid,Publication.channel.in_(sorted(canais)),
+  Publication.status.in_(["aguardando aprovação","manual assistida","aguardando conexão"])).all()
+ if not rows:return 0
+ rows.sort(key=lambda r:(_aware(r.scheduled_at) if r.scheduled_at else _aware(r.created_at) if r.created_at else now(),r.id))
+ slots=_slots_horario_automatico(now()+timedelta(minutes=1),400);idx={c:0 for c in canais};n=0
+ for r in rows:
+  r.status="agendada";r.error=""
+  if not r.scheduled_at or _aware(r.scheduled_at)<=now():
+   r.scheduled_at=slots[idx[r.channel]];idx[r.channel]+=1
+  s.add(r);s.flush()
+  _pub_log(s,r,"reclassificado para fila Meta",f"{r.channel} conectado oficialmente: saiu de falta compartilhar para a fila agendada.")
+  n+=1
+ s.flush();return n
 def _meta_testar(s,tid):
  cred=_meta_cred(s,tid)
  if not cred.get("page_id") or not cred.get("page_access_token"):
@@ -4480,7 +4503,7 @@ def _meta_testar(s,tid):
   r.last_test_at=now();r.consent=1
   if handle:r.handle=handle
   s.add(r)
- s.flush();return _meta_estado(s,tid)
+ s.flush();_reclassificar_publicacoes_meta(s,tid);return _meta_estado(s,tid)
 def _meta_caption(r):
  base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
  link=f"{base}/ir/{r.offer_id}";texto=(r.content or r.title or "").strip()
@@ -4784,12 +4807,75 @@ def meta_desconectar(authorization:str|None=Header(None)):
 def publicacoes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:
-  tid=tenant(p);rows=s.query(Publication).filter_by(tenant_id=tid).order_by(Publication.created_at.desc()).limit(200).all()
+  tid=tenant(p);reclassificadas=_reclassificar_publicacoes_meta(s,tid)
+  if reclassificadas:s.commit()
+  rows=s.query(Publication).filter_by(tenant_id=tid).order_by(Publication.created_at.desc()).limit(200).all()
+  todas=s.query(Publication).filter_by(tenant_id=tid).all()
   logs=s.query(PublicationLog).filter_by(tenant_id=tid).order_by(PublicationLog.id.desc()).limit(100).all()
   por_pub={}
   for x in reversed(logs):por_pub.setdefault(x.publication_id,[]).append(x)
-  return {"items":[_pub_dict(r,por_pub.get(r.id,[])) for r in rows],"resumo":_pub_resumo(rows),
+  canais=_meta_canais_conectados(s,tid)
+  return {"items":[_pub_dict(r,por_pub.get(r.id,[]),canais) for r in rows],"resumo":_pub_resumo(todas),
+  "reclassificadas_meta":reclassificadas,"meta":_meta_estado(s,tid),
   "log":[_log_dict(x) for x in logs]}
+@app.post("/api/publicacoes/teste-meta")
+def publicacao_teste_meta(authorization:str|None=Header(None)):
+ """Publica 1 produto de teste de verdade no Facebook + Instagram.
+ Prefere Brinox panelas na fila; marca Enviado só com ID da Meta e
+ devolve resultado honesto por rede (sucesso parcial não vira sucesso total)."""
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  _reclassificar_publicacoes_meta(s,tid);s.flush()
+  canais=_meta_canais_conectados(s,tid)
+  if canais!={"Facebook","Instagram"}:
+   s.commit();raise HTTPException(400,"Facebook e Instagram ainda não estão os dois conectados. Abra Redes sociais, conecte/teste o cartão Meta e tente de novo.")
+  pendentes=("agendada","aguardando aprovação","manual assistida","aguardando conexão","erro")
+  rows=[r for r in s.query(Publication).filter(Publication.tenant_id==tid,
+   Publication.channel.in_(["Facebook","Instagram"])).all() if r.status in pendentes or _pub_estado(r)["foi"]]
+  por_oferta={}
+  for r in rows:por_oferta.setdefault(r.offer_id,[]).append(r)
+  def chave(oid):
+   itens=por_oferta[oid];titulo=(itens[0].title or "").casefold()
+   brinox=0 if ("brinox" in titulo and "panela" in titulo) else 1
+   quando=min((_aware(r.scheduled_at) if r.scheduled_at else now()) for r in itens)
+   return (brinox,quando,oid)
+  candidatos=[oid for oid,itens in por_oferta.items() if any(r.status in pendentes for r in itens)]
+  oferta=None;base=None
+  if candidatos:
+   oid=sorted(candidatos,key=chave)[0];oferta=s.query(Offer).filter_by(id=oid,tenant_id=tid).first();base=por_oferta[oid][0]
+  if not oferta:
+   ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all() if _oferta_divulgavel(o)]
+   ofertas.sort(key=lambda o:(0 if ("brinox" in (o.title or "").casefold() and "panela" in (o.title or "").casefold()) else 1,o.id))
+   if not ofertas:
+    s.commit();raise HTTPException(400,"Nenhum produto ativo na fila/vitrine para o teste. Cadastre um produto primeiro.")
+   oferta=ofertas[0]
+  resultados=[];itens=[]
+  for canal in ("Facebook","Instagram"):
+   r=next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and x.status in pendentes),None)
+   ja=next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and _pub_estado(x)["foi"]),None)
+   if ja and not r:
+    itens.append(ja);resultados.append({"canal":canal,"ok":True,"ja_enviado":True,"status":ja.status,
+     "external_id":ja.external_id or "","external_url":ja.external_url or "",
+     "mensagem":f"{canal}: já estava enviado (ID {ja.external_id})." if ja.external_id else f"{canal}: já estava marcado enviado."});continue
+   if not r:
+    r=Publication(tenant_id=tid,offer_id=oferta.id,channel=canal,title=oferta.title,
+     content=(base.content if base else _anuncio_texto(oferta,canal)),
+     media_url=(base.media_url if base else oferta.image_url),status="agendada",scheduled_at=now(),
+     dedupe_key=hashlib.sha256(f"teste-meta|{tid}|{oferta.id}|{canal}|{time.time_ns()}".encode()).hexdigest(),
+     campaign="Teste Facebook + Instagram")
+    s.add(r);s.flush();_pub_log(s,r,"teste Meta criado",f"Produto de teste criado para publicar agora no {canal}.")
+   ok=_tentar_publicar_meta(s,r);itens.append(r)
+   resultados.append({"canal":canal,"ok":bool(ok and r.external_id),"ja_enviado":False,"status":r.status,
+    "external_id":r.external_id or "","external_url":r.external_url or "",
+    "mensagem":(f"{canal}: enviado ✅ ID {r.external_id}." if ok and r.external_id else
+     f"{canal}: NÃO foi. {r.error or 'A Meta não confirmou a publicação.'}")})
+  _audit(s,p,"teste meta facebook instagram",f"{oferta.title[:120]}|"+",".join(f"{x['canal']}:{'ok' if x['ok'] else 'erro'}" for x in resultados))
+  todas=s.query(Publication).filter_by(tenant_id=tid).all();resumo=_pub_resumo(todas);s.commit()
+  sucesso=all(x["ok"] for x in resultados)
+  return {"ok":sucesso,"produto":oferta.title,"offer_id":oferta.id,"resultados":resultados,
+   "items":[_pub_dict(r,None,canais) for r in itens],"resumo":resumo,
+   "mensagem":(f"✅ Teste enviado no Facebook e no Instagram: {oferta.title}." if sucesso else
+    f"⚠️ Teste parcial/não enviado: {oferta.title}. Veja o resultado de cada rede abaixo — só conta Enviado onde a Meta confirmou.")}
 @app.post("/api/publicacoes",status_code=201)
 def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
