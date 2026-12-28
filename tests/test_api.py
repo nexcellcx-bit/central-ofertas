@@ -1017,3 +1017,43 @@ def test_277_awin_reconsulta_validacoes_e_ajustes(monkeypatch):
   assert main._awin_sincronizar(s,999278,{})['criados']==1
   assert s.query(main.Finance).filter_by(tenant_id=999278).one().status=='cancelada'
   assert {x.split('dateType=')[-1] for x in chamadas if 'dateType=' in x}=={'transaction','validation','amendment'}
+
+
+def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
+ import app.main as m
+ from sqlalchemy import create_engine
+ from sqlalchemy.orm import sessionmaker
+ engine=create_engine("sqlite:///"+str(tmp_path/"admin-reset.db"))
+ m.Base.metadata.create_all(engine)
+ isolated=sessionmaker(bind=engine)
+ monkeypatch.setattr(m,"Session",isolated)
+ monkeypatch.setattr(m,"PRODUCAO",True)
+ monkeypatch.setattr(m,"attempts",m.defaultdict(list))
+ from fastapi.testclient import TestClient
+ client=TestClient(m.app)
+ with isolated() as s:
+  s.add(m.User(username="admin",role="Administrador",tenant_id=0,slug="ideia",password_hash=m.hp("admin123")))
+  s.add(m.Offer(tenant_id=0,title="Oferta preservada"))
+  s.commit()
+ assert client.post("/api/login",json={"username":"admin","password":"admin123"}).status_code==401
+ with isolated() as s:
+  m._configurar_admin(s,"fraca","recuperacao01",True);s.commit()
+  assert m.cp("admin123",s.query(m.User).first().password_hash)
+  m._configurar_admin(s,"NovaSenhaForte2026","recuperacao01",True);s.commit()
+  assert s.query(m.Offer).count()==1
+  assert s.query(m.User).count()==1
+ login=client.post("/api/login",json={"username":"admin","password":"NovaSenhaForte2026"})
+ assert login.status_code==200
+ headers={"Authorization":"Bearer "+login.json()["token"]}
+ assert client.get("/api/me",headers=headers).status_code==200
+ with isolated() as s:
+  m._configurar_admin(s,"OutraSenhaForte2026","recuperacao01",True);s.commit()
+  assert m.cp("NovaSenhaForte2026",s.query(m.User).first().password_hash)
+  m._configurar_admin(s,"OutraSenhaForte2026","recuperacao02",True);s.commit()
+ assert client.get("/api/me",headers=headers).status_code==401
+ assert client.post("/api/login",json={"username":"admin","password":"OutraSenhaForte2026"}).status_code==200
+ assert client.post("/api/login",json={"username":"admin","password":"admin123"}).status_code==401
+ with isolated() as s:
+  assert s.query(m.Offer).count()==1
+  assert s.query(m.AuditLog).count()==2
+ engine.dispose()
