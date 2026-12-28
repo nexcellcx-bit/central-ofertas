@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.5"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.6"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -5533,8 +5533,9 @@ def publicacoes_get(authorization:str|None=Header(None)):
   return {"items":[_pub_dict(r,por_pub.get(r.id,[]),canais) for r in rows],"resumo":_pub_resumo(todas),
   "reclassificadas_meta":reclassificadas,"meta":_meta_estado(s,tid),
   "log":[_log_dict(x) for x in logs]}
+class TesteMetaIn(BaseModel):republicar:int=0;offer_id:int=0
 @app.post("/api/publicacoes/teste-meta")
-def publicacao_teste_meta(authorization:str|None=Header(None)):
+def publicacao_teste_meta(b:TesteMetaIn=TesteMetaIn(),authorization:str|None=Header(None)):
  """Publica 1 produto de teste de verdade no Facebook + Instagram.
  Prefere Brinox panelas na fila; marca Enviado só com ID da Meta e
  devolve resultado honesto por rede (sucesso parcial não vira sucesso total)."""
@@ -5556,7 +5557,12 @@ def publicacao_teste_meta(authorization:str|None=Header(None)):
    return (brinox,quando,oid)
   candidatos=[oid for oid,itens in por_oferta.items() if any(r.status in pendentes for r in itens)]
   oferta=None;base=None
-  if candidatos:
+  if b.republicar:
+   alvo=b.offer_id or next((oid for oid in sorted(por_oferta,key=chave)
+    if "brinox" in (por_oferta[oid][0].title or "").casefold()),0)
+   oferta=s.query(Offer).filter_by(id=alvo,tenant_id=tid).first() if alvo else None
+   if oferta:base=(por_oferta.get(oferta.id) or [None])[0]
+  if not oferta and candidatos:
    oid=sorted(candidatos,key=chave)[0];oferta=s.query(Offer).filter_by(id=oid,tenant_id=tid).first();base=por_oferta[oid][0]
   if not oferta:
    ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all() if _oferta_divulgavel(o)]
@@ -5566,8 +5572,8 @@ def publicacao_teste_meta(authorization:str|None=Header(None)):
    oferta=ofertas[0]
   resultados=[];itens=[]
   for canal in ("Facebook","Instagram"):
-   r=next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and x.status in pendentes),None)
-   ja=next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and _pub_estado(x)["foi"]),None)
+   r=None if b.republicar else next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and x.status in pendentes),None)
+   ja=None if b.republicar else next((x for x in por_oferta.get(oferta.id,[]) if x.channel==canal and _pub_estado(x)["foi"]),None)
    if ja and not r:
     itens.append(ja);resultados.append({"canal":canal,"ok":True,"ja_enviado":True,"status":ja.status,
      "external_id":ja.external_id or "","external_url":ja.external_url or "",

@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.5'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.6'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.5'
+ diag=diag.json();assert diag['versao']=='2.8.6'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1063,7 +1063,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1152,7 +1152,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1221,7 +1221,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1304,7 +1304,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  import app.main as main, io
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  html=c.get('/').text
  assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
  for k in list(main.attempts):
@@ -1367,12 +1367,18 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  assert carrossel['children'].count(',')==3
  assert 'R$ 289,99' in carrossel['caption'] and 'link na bio' in carrossel['caption']
  assert 'Link de afiliado' in carrossel['caption']
+ # republicar com arte nova: cria publicacoes novas, nao reaproveita as enviadas
+ antes=len(chamadas)
+ rep=c.post('/api/publicacoes/teste-meta',headers=h,json={'republicar':1})
+ assert rep.status_code==200 and rep.json()['ok'] is True,rep.text
+ assert all(not x['ja_enviado'] for x in rep.json()['resultados'])
+ assert len([x for x in chamadas[antes:] if x[1] in ('222/photos','333/media_publish')])==2
 
 
 def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
  import app.main as main, io
  from PIL import Image
- assert c.get('/health').json()['versao']=='2.8.5'
+ assert c.get('/health').json()['versao']=='2.8.6'
  # candidatas em maior resolucao da mesma foto, por plataforma
  ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
  assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
