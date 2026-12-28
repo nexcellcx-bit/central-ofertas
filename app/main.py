@@ -1,7 +1,8 @@
 
 """IDEIA TECNOLOGIA Central de Ofertas etapa1. Integrações só credenciais oficiais, sem simular vendas/comissões."""
-import base64,csv,hashlib,hmac,io,json,math,os,re,secrets,struct,threading,time,unicodedata,zipfile
+import base64,csv,hashlib,smtplib,hmac,io,json,math,os,re,secrets,struct,threading,time,unicodedata,zipfile
 from html import escape as hesc,unescape as hunesc
+from email.message import EmailMessage
 from urllib.error import HTTPError,URLError
 from urllib.parse import parse_qs,quote,urlencode,urljoin,urlparse
 from urllib.request import Request as UrlRequest,urlopen
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.6.0"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -88,7 +89,7 @@ class User(Base):
 class Offer(Base):
  __tablename__="offers";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);title=Column(String(240));description=Column(Text,default="");category=Column(String(100),default="Geral");marketplace=Column(String(80));price=Column(Float);old_price=Column(Float,default=0);freight=Column(Float,default=0);coupon=Column(String(80),default="");image_url=Column(Text,default="");affiliate_url=Column(Text);group_key=Column(String(160),default="",index=True);featured=Column(Integer,default=0);flash=Column(Integer,default=0);active=Column(Integer,default=1);commission_rate=Column(Float,default=0);rating=Column(Float,default=0);sales_count=Column(Integer,default=0);favorite=Column(Integer,default=0);source=Column(String(40),default="manual");external_id=Column(String(160),default="");stock_status=Column(String(40),default="disponível");valid_until=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Click(Base):
- __tablename__="clicks";id=Column(Integer,primary_key=True);offer_id=Column(Integer,index=True);tenant_id=Column(Integer);created_at=Column(DateTime(timezone=True),default=now)
+ __tablename__="clicks";id=Column(Integer,primary_key=True);offer_id=Column(Integer,index=True);tenant_id=Column(Integer);origin=Column(String(80),default="vitrine");campaign=Column(String(160),default="");created_at=Column(DateTime(timezone=True),default=now)
 class Alert(Base):
  __tablename__="alerts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer);offer_id=Column(Integer);contact=Column(String(160));target_price=Column(Float);created_at=Column(DateTime(timezone=True),default=now)
 class Integration(Base):
@@ -130,6 +131,8 @@ class Subscription(Base):
 class AiUsage(Base):
  __tablename__="ai_usage";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);kind=Column(String(60));created_at=Column(DateTime(timezone=True),default=now)
 
+class PasswordReset(Base):
+ __tablename__="password_resets";id=Column(Integer,primary_key=True);user_id=Column(Integer,index=True);token_hash=Column(String(64),unique=True,index=True);expires_at=Column(DateTime(timezone=True));used_at=Column(DateTime(timezone=True));created_at=Column(DateTime(timezone=True),default=now)
 class Setting(Base):
  __tablename__="settings";id=Column(Integer,primary_key=True);key=Column(String(80),unique=True);value=Column(Text,default="")
 
@@ -2469,7 +2472,7 @@ def cadastro(b:Cadastro,request:Request):
 def offer_dict(o,clicks=0):
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
- return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
  with Session() as s:
@@ -2480,6 +2483,7 @@ def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
   if q:rows=[o for o in rows if q.lower() in (o.title+" "+o.description).lower()]
   if category:rows=[o for o in rows if o.category==category]
   if marketplace:rows=[o for o in rows if o.marketplace==marketplace]
+  rows.sort(key=lambda o:(-(o.flash or 0),-(o.featured or 0),-((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))
   return {"loja":u.company,"slug":slug,"theme":u.theme,"categorias":sorted(set(o.category for o in rows)),"marketplaces":MARKETS,"ofertas":[offer_dict(o,s.query(Click).filter_by(offer_id=o.id).count()) for o in rows]}
 @app.get("/api/comparador/{slug}/{group_key}")
 def comparador(slug:str,group_key:str):
@@ -2488,11 +2492,12 @@ def comparador(slug:str,group_key:str):
   rows=s.query(Offer).filter_by(tenant_id=tid,group_key=group_key,active=1).all();rows.sort(key=lambda o:o.price+(o.freight or 0))
   return {"items":[offer_dict(o) for o in rows],"menor_preco":rows[0].price if rows else None,"menor_total_com_frete":round(rows[0].price+(rows[0].freight or 0),2) if rows else None}
 @app.get("/ir/{offer_id}")
-def ir(offer_id:int):
+def ir(offer_id:int,origem:str="vitrine",campanha:str=""):
  with Session() as s:
   o=s.query(Offer).filter_by(id=offer_id,active=1).first()
   if not o:raise HTTPException(404,"Oferta indisponível")
-  s.add(Click(offer_id=o.id,tenant_id=o.tenant_id));s.commit();return RedirectResponse(o.affiliate_url)
+  origem=re.sub(r"[^A-Za-z0-9 _.-]","",origem)[:80] or "vitrine";campanha=re.sub(r"[^A-Za-z0-9 _.-]","",campanha)[:160]
+  s.add(Click(offer_id=o.id,tenant_id=o.tenant_id,origin=origem,campaign=campanha));s.commit();return RedirectResponse(o.affiliate_url)
 @app.post("/api/alerta/{offer_id}",status_code=201)
 def alerta(offer_id:int,b:AlertIn):
  with Session() as s:
@@ -4587,7 +4592,19 @@ def financeiro_v2(authorization:str|None=Header(None)):
    for r in rows:
     if r.kind=="comissao":out[getattr(r,field) or "Sem identificação"]=round(out.get(getattr(r,field) or "Sem identificação",0)+float(r.amount or 0),2)
    return out
-  return {"resumo":dash,"por_marketplace":group("marketplace"),"por_produto":group("product"),"por_campanha":group("campaign"),
+  periodos={}
+  for nome,dias in (("diario",1),("semanal",7),("mensal",30)):
+   desde=now()-timedelta(days=dias);fr=[r for r in rows if r.created_at and _aware(r.created_at)>=desde]
+   cliques=s.query(Click).filter(Click.tenant_id==tid,Click.created_at>=desde).count()
+   conv=len([r for r in fr if r.kind=="comissao"])
+   periodos[nome]={"dias":dias,"cliques":cliques,"conversoes":conv,"taxa_conversao_percent":round(conv/cliques*100,2) if cliques else 0,
+    "estimadas_pendentes":round(sum(float(r.amount or 0) for r in fr if r.kind=="comissao" and r.status=="pendente"),2),
+    "confirmadas_aprovadas_recebidas":round(sum(float(r.amount or 0) for r in fr if r.kind=="comissao" and r.status in ("aprovada","recebida")),2),
+    "canceladas":round(sum(float(r.amount or 0) for r in fr if r.kind=="comissao" and r.status=="cancelada"),2),
+    "despesas":round(sum(float(r.amount or 0) for r in fr if r.kind=="despesa"),2)}
+  origens={}
+  for c in s.query(Click).filter_by(tenant_id=tid).all():origens[c.origin or "vitrine"]=origens.get(c.origin or "vitrine",0)+1
+  return {"resumo":dash,"periodos":periodos,"cliques_por_origem":origens,"por_marketplace":group("marketplace"),"por_produto":group("product"),"por_campanha":group("campaign"),
   "items":[{"id":r.id,"kind":r.kind,"marketplace":r.marketplace,"description":r.description,"amount":float(r.amount or 0),
   "status":r.status,"source":r.source,"campaign":r.campaign,"product":r.product,
   "created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
@@ -4652,7 +4669,8 @@ def analise(authorization:str|None=Header(None)):
   rec.append("Compare cliques com comissões confirmadas; clique não é venda e não há lucro garantido.")
   return {"melhores_produtos":[{"title":o.title,"cliques":s.query(Click).filter_by(offer_id=o.id).count()} for o in ranked[:5]],
   "categorias_cliques":cats,"canais_publicacoes":channels,"recomendacoes":rec,
-  "relatorios":{"diario":"Use o painel hoje","semanal":"Exporte o financeiro e compare canais","mensal":"Confira comissões aprovadas/recebidas e despesas"}}
+  "relatorios":{k:{"cliques":s.query(Click).filter(Click.tenant_id==tid,Click.created_at>=now()-timedelta(days=v)).count(),
+   "publicacoes":len([r for r in pubs if r.created_at and _aware(r.created_at)>=now()-timedelta(days=v)])} for k,v in (("diario",1),("semanal",7),("mensal",30))}}
 @app.post("/api/assinatura",status_code=201)
 def assinatura(b:SubscribeIn,authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -5406,3 +5424,71 @@ def _scheduler():
   except Exception:pass
 if os.environ.get("DISABLE_SCHEDULER")!="1":
  threading.Thread(target=_scheduler,daemon=True,name="central-scheduler").start()
+
+
+# ---------- 2.7.0 auditoria: recuperação de senha + arte IA ----------
+class PasswordForgotIn(BaseModel):email:str
+class PasswordResetIn(BaseModel):token:str;new:str;repeat:str
+def _smtp_configurado():return bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM"))
+def _enviar_email_reset(destino,link):
+ if not _smtp_configurado():return False
+ msg=EmailMessage();msg["Subject"]="Recuperar senha — Ideia Shop";msg["From"]=os.environ["SMTP_FROM"];msg["To"]=destino
+ msg.set_content(f"Você pediu para recuperar a senha da Ideia Shop.\n\nAbra este link em até 1 hora:\n{link}\n\nSe não foi você, ignore este e-mail.")
+ with smtplib.SMTP(os.environ["SMTP_HOST"],int(os.environ.get("SMTP_PORT","587")),timeout=20) as smtp:
+  if os.environ.get("SMTP_TLS","1")!="0":smtp.starttls()
+  if os.environ.get("SMTP_USER"):smtp.login(os.environ["SMTP_USER"],os.environ.get("SMTP_PASSWORD",""))
+  smtp.send_message(msg)
+ return True
+@app.post("/api/senha/esqueci")
+def senha_esqueci(b:PasswordForgotIn,request:Request):
+ email=b.email.strip().lower();enviado=False
+ with Session() as s:
+  u=s.query(User).filter((User.email==email)|(User.username==email)).first()
+  if u and u.active:
+   bruto=secrets.token_urlsafe(32)
+   s.add(PasswordReset(user_id=u.id,token_hash=hashlib.sha256(bruto.encode()).hexdigest(),expires_at=now()+timedelta(hours=1)));s.commit()
+   base=os.environ.get("PUBLIC_BASE_URL",str(request.base_url)).rstrip("/")
+   try:enviado=_enviar_email_reset(u.email or email,f"{base}/?reset={bruto}")
+   except Exception:enviado=False
+ return {"ok":True,"email_configurado":_smtp_configurado(),"enviado":enviado,
+  "aviso":("Se o e-mail estiver cadastrado, o link de recuperação foi enviado e vale por 1 hora." if enviado else
+   "Se o e-mail estiver cadastrado, o pedido foi registrado. O envio automático depende do e-mail (SMTP) configurado pelo administrador; sem ele, peça a redefinição ao administrador.")}
+@app.post("/api/senha/redefinir")
+def senha_redefinir(b:PasswordResetIn):
+ if len(b.new)<8 or not any(c.isalpha() for c in b.new) or not any(c.isdigit() for c in b.new):raise HTTPException(400,"A senha precisa ter pelo menos 8 caracteres, com letras e números.")
+ if b.new!=b.repeat:raise HTTPException(400,"As senhas não conferem.")
+ th=hashlib.sha256(b.token.strip().encode()).hexdigest()
+ with Session() as s:
+  r=s.query(PasswordReset).filter_by(token_hash=th).first()
+  if not r or r.used_at or not r.expires_at or _aware(r.expires_at)<now():raise HTTPException(400,"Link inválido ou vencido. Peça um novo.")
+  u=s.query(User).filter_by(id=r.user_id,active=1).first()
+  if not u:raise HTTPException(400,"Conta indisponível.")
+  u.password_hash=hp(b.new);r.used_at=now();s.commit()
+ return {"ok":True,"aviso":"Senha redefinida. Entre com a nova senha."}
+@app.get("/api/ia/arte/{offer_id}.svg")
+def ia_arte(offer_id:int,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  o=s.query(Offer).filter_by(id=offer_id,tenant_id=tid).first()
+  if not o:raise HTTPException(404,"Oferta não encontrada na sua conta")
+  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
+  def brl(v):return "R$ "+f"{v:,.2f}".replace(",","X").replace(".",",").replace("X",".")
+  linhas=[];palavra=""
+  for w in titulo.split():
+   if len(palavra+" "+w)>28 and palavra:linhas.append(palavra);palavra=w
+   else:palavra=(palavra+" "+w).strip()
+  if palavra:linhas.append(palavra)
+  texto="".join(f'<text x="60" y="{300+i*58}" font-size="46" font-weight="700" fill="#ffffff" font-family="Arial">{hesc(l[:34])}</text>' for i,l in enumerate(linhas[:4]))
+  desc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
+  svg=f"""<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101014"/><stop offset="1" stop-color="#3a2a12"/></linearGradient></defs>
+<rect width="1080" height="1080" fill="url(#g)"/><rect x="0" y="0" width="1080" height="150" fill="#FF7900"/>
+<text x="60" y="95" font-size="58" font-weight="900" fill="#101014" font-family="Arial">IDEIA SHOP</text>
+<text x="60" y="205" font-size="34" fill="#FFB02E" font-family="Arial">{hesc(o.marketplace)} · oferta de afiliado</text>{texto}
+{f'<text x="60" y="590" font-size="42" fill="#C0C0C0" font-family="Arial" text-decoration="line-through">{brl(antigo)}</text>' if antigo else ''}
+<text x="60" y="700" font-size="104" font-weight="900" fill="#FFB02E" font-family="Arial">{brl(preco)}</text>
+{f'<rect x="60" y="740" width="300" height="76" rx="18" fill="#22C55E"/><text x="92" y="792" font-size="42" font-weight="800" fill="#ffffff" font-family="Arial">{desc}% OFF</text>' if desc else ''}
+<text x="60" y="930" font-size="34" fill="#ffffff" font-family="Arial">Link na bio / na vitrine · confira o preço ao abrir</text>
+<text x="60" y="985" font-size="26" fill="#C0C0C0" font-family="Arial">Pagamento e entrega no marketplace. Link de afiliado identificado.</text></svg>"""
+  s.add(AiUsage(tenant_id=tid,kind="arte"));s.commit()
+ return Response(svg,media_type="image/svg+xml",headers={"Content-Disposition":f"attachment; filename=ideia-shop-oferta-{offer_id}.svg"})

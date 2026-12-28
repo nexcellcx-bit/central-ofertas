@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.6.0'
+ assert c.get('/health').json()['versao']=='2.7.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.6.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -637,7 +637,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.6.0'
+ diag=diag.json();assert diag['versao']=='2.7.0'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -652,7 +652,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.6.0'
+ assert c.get('/health').json()['versao']=='2.7.0'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -714,3 +714,24 @@ def test_meta_facebook_instagram_automatico_260():
   assert 'Redes sociais' in chat.json()['resposta'] and 'WhatsApp' in chat.json()['resposta']
  finally:
   main._meta_graph=original
+
+def test_27_clique_origem_financeiro_periodos_arte_e_senha():
+ r=c.post('/api/login',json={'username':'admin','password':'admin123'});h={'Authorization':'Bearer '+r.json()['token']}
+ # oferta + clique com origem/campanha
+ r=c.post('/api/ofertas',headers=h,json={'title':'Produto Arte','marketplace':'Mercado Livre','price':100,'old_price':200,'affiliate_url':'https://meli.la/arte27','commission_rate':10})
+ assert r.status_code==201,r.text; oid=r.json()['id']
+ red=c.get(f'/ir/{oid}?origem=Instagram&campanha=teste27',follow_redirects=False)
+ assert red.status_code in (302,307)
+ fin=c.get('/api/financeiro-v2',headers=h).json()
+ assert fin['periodos']['diario']['cliques']>=1 and fin['cliques_por_origem'].get('Instagram',0)>=1
+ assert 'estimadas_pendentes' in fin['periodos']['mensal']
+ arte=c.get(f'/api/ia/arte/{oid}.svg',headers=h)
+ assert arte.status_code==200 and 'IDEIA SHOP' in arte.text and '50% OFF' in arte.text
+ assert c.get(f'/api/ia/arte/{oid}.svg').status_code==401
+ # recuperação: resposta genérica, sem vazar existência; token inválido recusado
+ d=c.post('/api/senha/esqueci',json={'email':'nao-existe@example.com'}).json()
+ assert d['ok'] and 'enviado' in d
+ assert c.post('/api/senha/redefinir',json={'token':'invalido','new':'NovaSenha1','repeat':'NovaSenha1'}).status_code==400
+ # vitrine ordenada/compartilhável
+ v=c.get('/api/vitrine/ideia').json(); assert v['ofertas'] and v['ofertas'][0]['buy_label']=='Comprar agora'
+ html=c.get('/').text; assert 'Compartilhar oferta' in html and 'Esqueci minha senha' in html and 'Arte IA' in html

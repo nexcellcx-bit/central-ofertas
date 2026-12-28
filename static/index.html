@@ -97,9 +97,10 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <p id="cadMsg"></p>
   <button id="btnCadastro" class="ok" style="width:100%;padding:14px;font-size:16px;background:#16a34a" onclick="doCadastro()">Criar conta DEMO e testar 14 dias</button>
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
+  <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.6.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -118,7 +119,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.6.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -181,6 +182,11 @@ async function doCadastro(){const nome=$('c_nome').value.trim(),empresa=$('c_emp
  try{const d=await api('/api/cadastro',{method:'POST',body:JSON.stringify({nome,empresa,email,whatsapp:whats,senha,repita_senha:senha2,desejo})});
   token=d.token;sessionStorage.setItem('central_token',token);await boot();toast('✅ Conta DEMO criada! Teste de 14 dias liberado.')}
  catch(e){msg.textContent=e.message}finally{b.disabled=false;b.textContent='Criar conta DEMO e testar 14 dias'}}
+async function esqueciSenha(){const email=prompt('Digite o e-mail cadastrado:');if(!email)return;
+ try{const d=await api('/api/senha/esqueci',{method:'POST',body:JSON.stringify({email})});alert(d.aviso)}catch(e){alert(e.message)}}
+async function redefinirSenhaToken(tok){const nova=prompt('Digite a nova senha (mín. 8, letras e números):');if(!nova)return;
+ const rep=prompt('Repita a nova senha:');try{const d=await api('/api/senha/redefinir',{method:'POST',body:JSON.stringify({token:tok,new:nova,repeat:rep||''})});
+ alert(d.aviso);history.replaceState(null,'',location.pathname)}catch(e){alert(e.message)}}
 async function doLogin(){if(!$('luser').value.trim()){$('loginMsg').textContent='Digite o usuário ou e-mail.';$('luser').focus();return}
  if(!$('lpass').value){$('loginMsg').textContent='Digite a senha.';$('lpass').focus();return}
  const b=$('btnLogin');b.disabled=true;b.textContent='Entrando…';$('loginMsg').textContent='';
@@ -234,10 +240,13 @@ function offerCard(o){return `<article class="offer">${o.image_url?`<img src="${
  <h3>${esc(o.title)}</h3>${o.description?`<p>${esc(o.description)}</p>`:''}
  <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
  <p>${o.discount?o.discount+'% OFF · ':''}${esc(o.category)}${o.freight?' · frete '+brl(o.freight)+' · total '+brl(o.total_com_frete):''}</p>
- <a href="/ir/${o.id}" target="_blank" rel="noopener"><button>Comprar oferta</button></a>
+ <a href="/ir/${o.id}" target="_blank" rel="noopener"><button>🛒 Comprar agora</button></a>
+ <button class="sec" onclick="compartilharOferta(${o.id},'${esc(o.title).replace(/'/g,"")}')">📲 Compartilhar oferta</button>
  <button class="sec" onclick="alerta(${o.id})">🔔 Alerta de preço</button>
  ${o.group_key?`<button class="navy" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar preços</button>`:''}
  <small><br>${esc(o.affiliate_disclosure)}</small></article>`}
+async function compartilharOferta(id,titulo){const slug=me?me.slug:(new URLSearchParams(location.search).get('loja')||'ideia');const url=location.origin+'/?loja='+encodeURIComponent(slug);
+ try{if(navigator.share)await navigator.share({title:titulo,text:titulo+' — oferta Ideia Shop (link de afiliado)',url});else{await navigator.clipboard.writeText(url);toast('Link da vitrine copiado.')}}catch(e){}}
 async function comparar(group){const slug=me?me.slug:(new URLSearchParams(location.search).get('loja')||'ideia');
  try{const d=await api(`/api/comparador/${encodeURIComponent(slug)}/${encodeURIComponent(group)}`);
   toast(d.items.length?('Menor preço: '+brl(d.menor_preco)+' em '+d.items[0].marketplace+' ('+d.items.length+' loja(s) comparadas)'):'Sem outras lojas neste grupo ainda.')
@@ -274,6 +283,7 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
    <h3>${esc(o.title)}</h3>${o.old_price?`<div class="old">${brl(o.old_price)}</div>`:''}<div class="price">${brl(o.price)}</div>
    <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
    <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
+   <button class="sec sm" onclick="downloadAuth('/api/ia/arte/${o.id}.svg','ideia-shop-oferta-${o.id}.svg')">🎨 Arte IA</button>
    <button class="sec sm" onclick="delOffer(${o.id})">🗑️ Excluir</button></article>`).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}</div>`}
 
 let importacaoTimer=null,importandoLink=false,ultimoLinkImportado='',ofertaImportada=null;
@@ -930,6 +940,9 @@ async function vFinanceiro(){let d={resumo:{},items:[]};try{d=await api('/api/fi
  <div><label>Situação</label><select id="f_status"><option>pendente</option><option>aprovada</option><option>recebida</option><option>cancelada</option><option>paga</option></select></div>
  <div><label>Produto</label><input id="f_product"></div><div><label>Campanha</label><input id="f_campaign"></div></div>
  <button onclick="addFinanceiro2()">Lançar identificado como manual</button></div>
+ <div class="card"><h3 style="margin-top:0">📅 Diário · semanal · mensal (dados reais)</h3>
+ ${Object.entries(d.periodos||{}).map(([k,v])=>`<p><b>${esc(k)}</b>: ${num(v.cliques)} clique(s) · ${num(v.conversoes)} conversão(ões) · taxa ${v.taxa_conversao_percent}% · pendentes ${brl(v.estimadas_pendentes)} · confirmadas ${brl(v.confirmadas_aprovadas_recebidas)} · canceladas ${brl(v.canceladas)} · despesas ${brl(v.despesas)}</p>`).join('')}
+ <p><small>Cliques por origem: ${esc(JSON.stringify(d.cliques_por_origem||{}))}. Pendente é estimativa; confirmada é aprovada/recebida.</small></p></div>
  <div class="card"><h3 style="margin-top:0">Por marketplace / produto / campanha</h3>
  <p><b>Marketplace:</b> ${esc(JSON.stringify(d.por_marketplace||{}))}</p><p><b>Produto:</b> ${esc(JSON.stringify(d.por_produto||{}))}</p>
  <p><b>Campanha:</b> ${esc(JSON.stringify(d.por_campanha||{}))}</p>
@@ -943,7 +956,7 @@ async function vAnalise(){let d={};try{d=await api('/api/analise-inteligente')}c
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📊 Análise inteligente</h2>
  <h3>Produtos com mais cliques</h3>${(d.melhores_produtos||[]).map(x=>`<p><b>${esc(x.title)}</b> — ${num(x.cliques)} clique(s)</p>`).join('')||'<p>Sem dados ainda.</p>'}
  <h3>Recomendações</h3>${(d.recomendacoes||[]).map(x=>`<p>• ${esc(x)}</p>`).join('')}
- <h3>Relatórios</h3><p>Diário: ${esc(d.relatorios?.diario||'')}<br>Semanal: ${esc(d.relatorios?.semanal||'')}<br>Mensal: ${esc(d.relatorios?.mensal||'')}</p></div>`}
+ <h3>Relatórios</h3><p>Diário: ${num(d.relatorios?.diario?.cliques)} clique(s), ${num(d.relatorios?.diario?.publicacoes)} publicação(ões)<br>Semanal: ${num(d.relatorios?.semanal?.cliques)} clique(s), ${num(d.relatorios?.semanal?.publicacoes)} publicação(ões)<br>Mensal: ${num(d.relatorios?.mensal?.cliques)} clique(s), ${num(d.relatorios?.mensal?.publicacoes)} publicação(ões)</p></div>`}
 async function vPlano(){let d={planos:{}};try{d=await api('/api/planos')}catch(e){toast(e.message)}
  const nomes={basico:'Plano Básico',profissional:'Plano Profissional',premium:'Plano Premium'};
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">💳 Planos da Central de Ofertas</h2>
@@ -1070,6 +1083,7 @@ if(!passkeySupported()){const hint=$('bioHint');if(hint)hint.textContent='Este n
 if(!passkeySupported()){const hint=$('bioHint');if(hint)hint.textContent='Este navegador não suporta entrar com digital/rosto aqui. Abra no Chrome/Safari atualizado, no endereço seguro do sistema, ou entre com a senha.'}
 (async()=>{const params=new URLSearchParams(location.search);
  try{
+  if(params.has('reset')){$('loading').style.display='none';$('login').style.display='flex';mostrarLogin();redefinirSenhaToken(params.get('reset'));return}
   if(params.has('loja')){$('loading').style.display='none';$('publico').style.display='block';loadPublico();return}
   if(token){await boot();return}
   $('loading').style.display='none';$('login').style.display='flex';
