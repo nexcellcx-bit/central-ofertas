@@ -11,11 +11,11 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from cryptography.fernet import Fernet
 from fastapi import FastAPI,Header,HTTPException,Request
-from fastapi.responses import FileResponse,RedirectResponse,Response
+from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
-from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
+from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.7"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.5.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -218,18 +218,30 @@ def _oferta_existente(s,tid,marketplace,affiliate_url,external_id=""):
 if DB.startswith("postgresql"):
  with engine.begin() as c:c.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"'))
 Base.metadata.create_all(engine)
-for _ddl in ("ALTER TABLE users ADD COLUMN name VARCHAR(160) DEFAULT ''",
-"ALTER TABLE users ADD COLUMN mfa_secret_enc TEXT DEFAULT ''","ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0",
-"ALTER TABLE users ADD COLUMN logo_url TEXT DEFAULT ''","ALTER TABLE users ADD COLUMN banner_url TEXT DEFAULT ''","ALTER TABLE users ADD COLUMN social_links TEXT DEFAULT '{}'",
-"ALTER TABLE offers ADD COLUMN commission_rate FLOAT DEFAULT 0","ALTER TABLE offers ADD COLUMN rating FLOAT DEFAULT 0",
-"ALTER TABLE offers ADD COLUMN sales_count INTEGER DEFAULT 0","ALTER TABLE offers ADD COLUMN favorite INTEGER DEFAULT 0",
-"ALTER TABLE offers ADD COLUMN source VARCHAR(40) DEFAULT 'manual'","ALTER TABLE offers ADD COLUMN external_id VARCHAR(160) DEFAULT ''",
-"ALTER TABLE offers ADD COLUMN stock_status VARCHAR(40) DEFAULT 'disponível'","ALTER TABLE offers ADD COLUMN valid_until TIMESTAMP",
-"ALTER TABLE finance ADD COLUMN campaign VARCHAR(160) DEFAULT ''","ALTER TABLE finance ADD COLUMN product VARCHAR(240) DEFAULT ''","ALTER TABLE finance ADD COLUMN external_id VARCHAR(160) DEFAULT ''",
-"ALTER TABLE client_chat_attachments ADD COLUMN ocr_text TEXT DEFAULT ''"):
- try:
-  with engine.begin() as _c:_c.execute(text(_ddl))
- except Exception:pass
+def _migrar_colunas():
+ # Manutencao 2.5.0: tabelas antigas no Postgres nao ganham colunas novas
+ # com create_all. Migracao somente aditiva (ADD COLUMN), sem apagar nem
+ # alterar dados: preserva clientes/produtos/configuracoes. Reversivel por
+ # redeploy da versao anterior (colunas novas sao ignoradas por ela).
+ adicionadas=[]
+ insp=inspect(engine)
+ for tabela in Base.metadata.sorted_tables:
+  try: existentes={c["name"] for c in insp.get_columns(tabela.name,schema=SCHEMA if DB.startswith("postgresql") else None)}
+  except Exception: continue
+  for coluna in tabela.columns:
+   if coluna.name in existentes: continue
+   tipo=coluna.type.compile(dialect=engine.dialect)
+   padrao=""
+   if coluna.default is not None and getattr(coluna.default,"arg",None) is not None and not callable(coluna.default.arg):
+    v=coluna.default.arg
+    padrao=" DEFAULT "+(str(v) if isinstance(v,(int,float)) else "'"+str(v).replace("'","''")+"'")
+   try:
+    with engine.begin() as c:
+     c.execute(text(f'ALTER TABLE "{tabela.name}" ADD COLUMN "{coluna.name}" {tipo}{padrao}'))
+    adicionadas.append(f"{tabela.name}.{coluna.name}")
+   except Exception: pass
+ return adicionadas
+MIGRACAO_250=_migrar_colunas()
 with Session() as s:
  if not s.query(User).filter_by(username="admin").first():s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(os.environ.get("ADMIN_PASSWORD","admin123")),role="Administrador",tenant_id=0))
  for k,v in [("planos",json.dumps({"basico":29.9,"profissional":59.9,"premium":119.9}))]:
@@ -243,22 +255,34 @@ with Session() as s:
  _limpar_ofertas_duplicadas(s)
  s.commit()
 app=FastAPI(title="Central de Ofertas")
+@app.exception_handler(Exception)
+async def _erro_inesperado(request,exc):
+ # Nunca devolve stack/segredo ao navegador; registra rota+tipo no log do
+ # servidor para diagnostico e responde em portugues com codigo do incidente.
+ incidente=secrets.token_hex(4)
+ print(f"[erro500] incidente={incidente} rota={request.method} {request.url.path} tipo={type(exc).__name__}: {str(exc)[:300]}",flush=True)
+ return JSONResponse(status_code=500,content={"detail":f"Erro interno do servidor. Tente de novo; se continuar, informe o código {incidente}.","incidente":incidente})
 attempts=defaultdict(list)
 def _aware(dt):return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 def token(u):
  p={"sub":u.username,"role":u.role,"tenant_id":u.tenant_id,"exp":int(time.time())+30*86400};b=base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=");return b+"."+hmac.new(SECRET.encode(),b.encode(),hashlib.sha256).hexdigest()
 def auth(h):
  if not h or not h.startswith("Bearer "):raise HTTPException(401,"Entre para continuar")
- b,sig=h[7:].split(".",1)
- if not hmac.compare_digest(sig,hmac.new(SECRET.encode(),b.encode(),hashlib.sha256).hexdigest()):raise HTTPException(401,"Sessão inválida")
- p=json.loads(base64.urlsafe_b64decode(b+"="*(-len(b)%4)))
- if p["exp"]<time.time():raise HTTPException(401,"Sessão expirada. Entre de novo.")
+ try:
+  b,sig=h[7:].strip().split(".",1)
+  if not b or not sig or not hmac.compare_digest(sig,hmac.new(SECRET.encode(),b.encode(),hashlib.sha256).hexdigest()):
+   raise HTTPException(401,"Sessão inválida. Entre de novo.")
+  p=json.loads(base64.urlsafe_b64decode(b+"="*(-len(b)%4)))
+  if not isinstance(p,dict) or not p.get("sub"):raise HTTPException(401,"Sessão inválida. Entre de novo.")
+  if float(p.get("exp") or 0)<time.time():raise HTTPException(401,"Sessão expirada. Entre de novo.")
+ except HTTPException:raise
+ except Exception:raise HTTPException(401,"Sessão inválida. Entre de novo.")
  with Session() as s:
   u=s.query(User).filter_by(username=p["sub"]).first()
   if not u or not u.active:raise HTTPException(403,"Acesso bloqueado. Fale com a IDEIA TECNOLOGIA.")
-  p.update({"uid":u.id,"role":u.role,"tenant_id":u.tenant_id})
+  p.update({"uid":u.id,"role":u.role or "Cliente","tenant_id":u.tenant_id or 0})
  return p
-def tenant(p):return 0 if p["role"]=="Administrador" else p["tenant_id"]
+def tenant(p):return 0 if p.get("role")=="Administrador" else int(p.get("tenant_id") or 0)
 def payload(u):
  exp=_aware(u.trial_expires_at) if u.trial_expires_at else None
  demo=bool(exp and exp>now() and u.role!="Administrador")
@@ -2762,7 +2786,7 @@ def financeiro(authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:
   rows=s.query(Finance).filter_by(tenant_id=tenant(p)).all()
-  return {"items":[{"id":r.id,"kind":r.kind,"marketplace":r.marketplace,"description":r.description,"amount":r.amount,"status":r.status,"source":r.source} for r in rows],"comissoes_recebidas":sum(r.amount for r in rows if r.kind=="comissao" and r.status=="recebida"),"comissoes_pendentes":sum(r.amount for r in rows if r.kind=="comissao" and r.status=="pendente"),"cliques":s.query(Click).filter_by(tenant_id=tenant(p)).count()}
+  return {"items":[{"id":r.id,"kind":r.kind,"marketplace":r.marketplace,"description":r.description,"amount":float(r.amount or 0),"status":r.status,"source":r.source} for r in rows],"comissoes_recebidas":sum(float(r.amount or 0) for r in rows if r.kind=="comissao" and r.status=="recebida"),"comissoes_pendentes":sum(float(r.amount or 0) for r in rows if r.kind=="comissao" and r.status=="pendente"),"cliques":s.query(Click).filter_by(tenant_id=tenant(p)).count()}
 @app.post("/api/financeiro",status_code=201)
 def criar_financeiro(b:FinanceIn,authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -3920,7 +3944,7 @@ def _campaign_dict(r):
 def _finance_rows(s,tid):return s.query(Finance).filter_by(tenant_id=tid).order_by(Finance.created_at.desc()).all()
 def _dashboard(s,tid):
  rows=_finance_rows(s,tid);today=now().date();month=(today.year,today.month)
- def dsum(pred):return round(sum(r.amount for r in rows if pred(r)),2)
+ def dsum(pred):return round(sum(float(r.amount or 0) for r in rows if pred(r)),2)
  com=lambda r:r.kind=="comissao"
  clicks=s.query(Click).filter_by(tenant_id=tid).count()
  sales=sum(1 for r in rows if com(r) and r.status in ("aprovada","recebida"))
@@ -3932,7 +3956,7 @@ def _dashboard(s,tid):
  "comissoes_recebidas":dsum(lambda r:com(r) and r.status=="recebida"),
  "comissoes_canceladas":dsum(lambda r:com(r) and r.status=="cancelada"),
  "despesas":dsum(lambda r:r.kind=="despesa"),"resultado_liquido":round(dsum(lambda r:com(r) and r.status=="recebida")-dsum(lambda r:r.kind=="despesa"),2),
- "comissoes_estimadas_catalogo":round(sum(o.price*(o.commission_rate or 0)/100 for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all()),2),"conversoes":sales,"roi_geral_percent":round((dsum(lambda r:com(r) and r.status=="recebida")-dsum(lambda r:r.kind=="despesa"))/dsum(lambda r:r.kind=="despesa")*100,2) if dsum(lambda r:r.kind=="despesa") else None,"vendas_confirmadas":sales,"cliques":clicks,"anuncios_ativos":s.query(Offer).filter_by(tenant_id=tid,active=1).count(),
+ "comissoes_estimadas_catalogo":round(sum(float(o.price or 0)*(o.commission_rate or 0)/100 for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all()),2),"conversoes":sales,"roi_geral_percent":round((dsum(lambda r:com(r) and r.status=="recebida")-dsum(lambda r:r.kind=="despesa"))/dsum(lambda r:r.kind=="despesa")*100,2) if dsum(lambda r:r.kind=="despesa") else None,"vendas_confirmadas":sales,"cliques":clicks,"anuncios_ativos":s.query(Offer).filter_by(tenant_id=tid,active=1).count(),
  "publicacoes_agendadas":sum(1 for r in pubs if r.status in ("agendada","aguardando aprovação","aguardando conexão")),
  "publicacoes_total":len(pubs),"taxa_conversao":round(sales/clicks*100,2) if clicks else None,
  "aviso":"Cliques não são vendas. Comissão só é aprovada/recebida após confirmação oficial do parceiro."}
@@ -3982,20 +4006,37 @@ def _money(value,formato="automatico"):
 def dashboard(authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:return _dashboard(s,tenant(p))
+ETAPAS_ONBOARDING=[
+ ("Configurar perfil","Preencha nome público, nicho e descrição da vitrine."),
+ ("Escolher categorias de produtos","Escolha as categorias que você quer divulgar."),
+ ("Cadastrar-se nos programas de afiliados","Abra o portal oficial de cada marketplace e faça seu cadastro de afiliado."),
+ ("Conectar marketplaces","Salve as credenciais oficiais cifradas e teste a conexão real."),
+ ("Importar produtos","Importe pela API oficial ou cole o link oficial do produto."),
+ ("Conectar redes sociais","Conecte só com app/conta oficial aprovada; sem aprovação, compartilhe manualmente."),
+ ("Criar anúncios","A IA gera o texto com dados reais; você edita e aprova."),
+ ("Configurar automação","Ative o piloto automático com horários, limites e aprovação."),
+ ("Acompanhar vendas e comissões","Veja cliques, vendas confirmadas e comissões pendentes/aprovadas/recebidas.")]
 @app.get("/api/onboarding")
 def onboarding_get(authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
  with Session() as s:
   r=s.query(Onboarding).filter_by(tenant_id=tid).first()
   prof=s.query(AffiliateProfile).filter_by(tenant_id=tid).first()
-  auto={"perfil":bool(prof and prof.display_name),"marketplaces":s.query(Integration).filter_by(tenant_id=tid).count()>0,
-  "redes":s.query(SocialAccount).filter_by(tenant_id=tid).count()>0,"categorias":bool(prof and _json_list(prof.categories)),
-  "ia":s.query(AiUsage).filter_by(tenant_id=tid).count()>0,"horarios":bool(s.query(Automation).filter_by(tenant_id=tid).first()),
-  "vitrine":s.query(Offer).filter_by(tenant_id=tid,active=1).count()>0,"divulgacao":s.query(Publication).filter_by(tenant_id=tid).count()>0,
+  auto={"perfil":bool(prof and prof.display_name),
+  "categorias":bool(prof and _json_list(prof.categories)),
+  "afiliados":s.query(Integration).filter_by(tenant_id=tid).count()>0,
+  "marketplaces":s.query(Integration).filter(Integration.tenant_id==tid,Integration.status=="conectado").count()>0,
+  "produtos":s.query(Offer).filter_by(tenant_id=tid,active=1).count()>0,
+  "redes":s.query(SocialAccount).filter_by(tenant_id=tid).count()>0,
+  "anuncios":s.query(Publication).filter_by(tenant_id=tid).count()>0 or s.query(AiUsage).filter_by(tenant_id=tid).count()>0,
+  "automacao":bool(s.query(Automation).filter_by(tenant_id=tid,enabled=1).first()),
   "resultados":s.query(Click).filter_by(tenant_id=tid).count()>0 or s.query(Finance).filter_by(tenant_id=tid).count()>0}
-  return {"step":r.step if r else 1,"done":_json_list(r.done) if r else [],"data":json.loads(r.data or "{}") if r else {},"detectado":auto,
-  "etapas":["Criar perfil de afiliado","Cadastrar ou conectar marketplaces","Conectar redes sociais","Escolher categorias de produtos",
-  "Configurar inteligência artificial","Configurar horários de divulgação","Criar vitrine virtual","Realizar primeira divulgação","Acompanhar resultados e comissões"]}
+  try:dados=json.loads(r.data or "{}") if r else {}
+  except Exception:dados={}
+  if not isinstance(dados,dict):dados={}
+  return {"step":r.step if r and r.step else 1,"done":_json_list(r.done) if r else [],"data":dados,"detectado":auto,
+  "etapas":[e[0] for e in ETAPAS_ONBOARDING],
+  "instrucoes":[{"titulo":e[0],"instrucao":e[1]} for e in ETAPAS_ONBOARDING]}
 @app.put("/api/onboarding")
 def onboarding_put(b:OnboardingIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
@@ -4025,14 +4066,14 @@ def integracoes_v2(authorization:str|None=Header(None)):
   rows={r.marketplace:r for r in s.query(Integration).filter_by(tenant_id=tenant(p)).all()}
   items=[]
   for m in MARKETS:
-   r=rows.get(m);status=r.status if r else "não conectado"
+   r=rows.get(m);status=(r.status or "não conectado") if r else "não conectado"
    cor="amarelo" if r and (r.credentials_enc or r.affiliate_id) else "vermelho"
    if status=="conectado":cor="verde"
    items.append({"marketplace":m,**MARKET_INFO[m],"affiliate_id":r.affiliate_id if r else "",
    "credenciais_salvas":bool(r and r.credentials_enc),"status":status,"semaforo":cor,
    "manual":"Sem API aprovada, cadastre o link oficial manualmente em Minhas ofertas.",
    "solucao":"Verde só após validação oficial. Amarelo: aguarde aprovação/credencial. Vermelho: cadastre-se como afiliado e salve ID/link oficial; nunca informe senha pessoal.",
-   "token_expira_em":r.token_expires_at.isoformat() if r and r.token_expires_at else None,"ultimo_erro":r.last_error if r else ""})
+   "token_expira_em":r.token_expires_at.isoformat() if r and r.token_expires_at else None,"ultimo_erro":(r.last_error or "") if r else ""})
   return {"items":items}
 @app.post("/api/integracoes/{marketplace}/testar")
 def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
@@ -4112,8 +4153,8 @@ def redes_get(authorization:str|None=Header(None)):
   rows={r.platform:r for r in s.query(SocialAccount).filter_by(tenant_id=tenant(p)).all()}
   return {"items":[{"platform":x,**SOCIAL_INFO[x],"handle":rows[x].handle if x in rows else "",
   "credenciais_salvas":bool(x in rows and rows[x].credentials_enc),"consent":bool(x in rows and rows[x].consent),
-  "status":rows[x].status if x in rows else "não conectado",
-  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":rows[x].last_error if x in rows else ""} for x in SOCIALS]}
+  "status":(rows[x].status or "não conectado") if x in rows else "não conectado",
+  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":(rows[x].last_error or "") if x in rows else ""} for x in SOCIALS]}
 @app.put("/api/redes-sociais")
 def redes_put(b:SocialIn,authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -4346,10 +4387,10 @@ def financeiro_v2(authorization:str|None=Header(None)):
   def group(field):
    out={}
    for r in rows:
-    if r.kind=="comissao":out[getattr(r,field) or "Sem identificação"]=round(out.get(getattr(r,field) or "Sem identificação",0)+r.amount,2)
+    if r.kind=="comissao":out[getattr(r,field) or "Sem identificação"]=round(out.get(getattr(r,field) or "Sem identificação",0)+float(r.amount or 0),2)
    return out
   return {"resumo":dash,"por_marketplace":group("marketplace"),"por_produto":group("product"),"por_campanha":group("campaign"),
-  "items":[{"id":r.id,"kind":r.kind,"marketplace":r.marketplace,"description":r.description,"amount":r.amount,
+  "items":[{"id":r.id,"kind":r.kind,"marketplace":r.marketplace,"description":r.description,"amount":float(r.amount or 0),
   "status":r.status,"source":r.source,"campaign":r.campaign,"product":r.product,
   "created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 @app.post("/api/financeiro/importar")
@@ -4506,16 +4547,55 @@ def ajuda():
  ("Como receber pagamentos","O pagamento é feito pelo marketplace conforme as regras dele; confira o relatório oficial.")]
  return {"titulo":"APRENDA A GANHAR DINHEIRO COM AFILIADOS","topicos":[{"titulo":a,"texto":b} for a,b in topics],
  "aviso":"Sem promessa de venda ou lucro garantido."}
+def _diagnostico(s,p):
+ tid=tenant(p);verde=[];amarelo=[];vermelho=[];detalhes=[]
+ def item(nome,cor,problema="",ultima=None):
+  detalhes.append({"nome":nome,"semaforo":cor,"problema":problema,
+   "ultima_execucao":ultima.isoformat() if ultima else None})
+  (verde if cor=="verde" else amarelo if cor=="amarelo" else vermelho).append(nome+(f" — {problema}" if problema else ""))
+ try:
+  s.execute(text("SELECT 1"));item("Banco de dados","verde")
+  insp=inspect(engine);faltando=[]
+  for tabela in Base.metadata.sorted_tables:
+   try:cols={c["name"] for c in insp.get_columns(tabela.name,schema=SCHEMA if DB.startswith("postgresql") else None)}
+   except Exception:cols=set()
+   faltando += [f"{tabela.name}.{c.name}" for c in tabela.columns if c.name not in cols]
+  item("Estrutura do banco (migrações)","verde" if not faltando else "vermelho",
+       "" if not faltando else "colunas faltando: "+", ".join(faltando[:10]))
+ except Exception as e:item("Banco de dados","vermelho",f"erro de leitura: {type(e).__name__}")
+ for rota,fn in [("Dashboard",lambda:_dashboard(s,tid))]:
+  try:fn();item(rota,"verde")
+  except Exception as e:item(rota,"vermelho",f"erro ao executar: {type(e).__name__}")
+ for m in MARKETS:
+  r=s.query(Integration).filter_by(tenant_id=tid,marketplace=m).first()
+  if r and r.status=="conectado":item(f"Marketplace {m}","verde","",r.last_test_at)
+  elif r and (r.credentials_enc or r.affiliate_id):
+   item(f"Marketplace {m}","amarelo",r.last_error or "credencial/link salvo, aguardando validação oficial",r.last_test_at)
+  elif m in ("Mercado Livre","Magazine Luiza"):
+   item(f"Marketplace {m}","amarelo","manual honesto: sem API pública de afiliado; use o link oficial")
+  else:item(f"Marketplace {m}","vermelho","sem cadastro/credencial oficial ainda")
+ for x in SOCIALS:
+  r=s.query(SocialAccount).filter_by(tenant_id=tid,platform=x).first()
+  if r and r.status=="conectado":item(f"Rede {x}","verde")
+  elif r and r.credentials_enc:item(f"Rede {x}","amarelo",r.last_error or "aguardando aprovação oficial do app")
+  else:item(f"Rede {x}","amarelo","sem conexão oficial; compartilhamento manual assistido disponível")
+ auto=s.query(Automation).filter_by(tenant_id=tid).first()
+ item("Piloto automático","verde" if auto and auto.enabled and not auto.paused else "amarelo",
+      "" if auto and auto.enabled and not auto.paused else "desligado ou pausado nesta conta",
+      auto.last_run if auto else None)
+ item("Servidor sempre acordado","amarelo","plano gratuito do Render dorme; tarefas rodam ao acordar")
+ item("Backup automático externo","amarelo","backup manual em Configurações; externo depende de plano de produção")
+ return {"versao":VERSAO,"verde":verde,"amarelo":amarelo,"vermelho":vermelho,"detalhes":detalhes,
+ "migracao_250":MIGRACAO_250,
+ "regra":"Verde só com teste real aprovado. Amarelo: aguardando configuração/credencial/aprovação. Vermelho: erro ou pendência real."}
 @app.get("/api/status-v2")
 def status_v2(authorization:str|None=Header(None)):
  p=auth(authorization)
- return {"versao":VERSAO,"verde":["Painel com 4 botões principais","Assistente 9 etapas","Dashboard real","Produtos/filtros/favoritos","IA local editável",
- "Piloto automático com fila e pausa","Vitrine pública","Financeiro/importação 19.90=19,90 sem duplicar/exportação","Fila persistente no banco com recuperação e horários America/Fortaleza","Campanhas manuais","Análise por dados reais",
- "SaaS/DEMO 14 dias/limites","MFA, auditoria e backup manual","Central de ajuda","Marketplaces automáticos oficiais: Shopee GraphQL, AliExpress, Amazon PA-API, Awin e Hotmart com credencial cifrada, teste real, importação, links, sync 30 min, duplicados/expirados e histórico","Mercado Livre e Magalu manuais honestos, sem API pública de afiliado"],
- "amarelo":["Credenciais/aprovação oficiais de Shopee, AliExpress, Amazon, Awin e Hotmart (cada afiliado usa as suas)","Publicação automática aguardando apps oficiais das redes",
- "Meta/Google/TikTok Ads aguardando aprovação","Pagamento Pix/boleto/cartão aguardando provedor conectado",
- "Backup automático externo e servidor sempre acordado dependem de plano de produção"],
- "vermelho":[]}
+ with Session() as s:return _diagnostico(s,p)
+@app.get("/api/diagnostico")
+def diagnostico(authorization:str|None=Header(None)):
+ p=auth(authorization)
+ with Session() as s:return _diagnostico(s,p)
 
 # ================= MARKETPLACES AUTOMÁTICOS OFICIAIS 2.3 =================
 # Shopee Affiliate Open API (GraphQL assinado), AliExpress Affiliate API,
@@ -4537,7 +4617,8 @@ class SyncLog(Base):
  marketplace=Column(String(80));kind=Column(String(40),default="sincronização");status=Column(String(40),default="ok")
  detail=Column(Text,default="");created=Column(Integer,default=0);updated=Column(Integer,default=0)
  ignored=Column(Integer,default=0);expired=Column(Integer,default=0);created_at=Column(DateTime(timezone=True),default=now)
-try:Base.metadata.create_all(engine)
+try:
+ Base.metadata.create_all(engine);MIGRACAO_250=MIGRACAO_250+_migrar_colunas()
 except Exception:pass
 AUTO_MARKETS={
 "Shopee":{"icone":"🟠","portal":"https://affiliate.shopee.com.br/","api":"Shopee Affiliate Open API (GraphQL oficial)",
@@ -4908,21 +4989,21 @@ def _auto_status(s,tid,marketplace):
  cfg_row,cfg=_config_auto(s,tid,marketplace)
  manual=not info["campos"]
  tem_cred=bool(cred) and all(str(cred.get(c[0]) or "").strip() for c in info["campos"])
- status=(r.status if r else "não conectado")
+ status=((r.status or "não conectado") if r else "não conectado")
  semaforo="amarelo" if manual else ("verde" if status=="conectado" else ("amarelo" if tem_cred else "vermelho"))
  logs=s.query(SyncLog).filter_by(tenant_id=tid,marketplace=marketplace).order_by(SyncLog.id.desc()).limit(10).all()
  return {"marketplace":marketplace,**info,"manual":manual,"credenciais_salvas":tem_cred,
   "status":("manual honesto — sem API pública de afiliado" if manual else status),"semaforo":semaforo,
-  "ultimo_erro":r.last_error if r else "","ultimo_teste":r.last_test_at.isoformat() if r and r.last_test_at else None,
+  "ultimo_erro":(r.last_error or "") if r else "","ultimo_teste":r.last_test_at.isoformat() if r and r.last_test_at else None,
   "auto_sync":bool(cfg_row.auto_sync),"interval_minutes":cfg_row.interval_minutes or 30,
   "config":{k:cfg.get(k,"") for k in ("keyword","category_id","category_name","min_price","max_price",
    "min_discount","min_commission","limit","sort_type")},
   "ultima_sincronizacao":cfg_row.last_sync_at.isoformat() if cfg_row.last_sync_at else None,
   "proxima_sincronizacao":cfg_row.next_sync_at.isoformat() if cfg_row.next_sync_at else None,
-  "ultimo_status_sync":cfg_row.last_status,
+  "ultimo_status_sync":cfg_row.last_status or "nunca sincronizado",
   "historico":[{"quando":x.created_at.isoformat() if x.created_at else None,"tipo":x.kind,
-   "status":x.status,"detalhe":x.detail,"criados":x.created,"atualizados":x.updated,
-   "ignorados":x.ignored,"expiradas":x.expired} for x in logs]}
+   "status":x.status or "","detalhe":x.detail or "","criados":x.created or 0,"atualizados":x.updated or 0,
+   "ignorados":x.ignored or 0,"expiradas":x.expired or 0} for x in logs]}
 @app.get("/api/marketplaces-auto")
 def marketplaces_auto(authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
@@ -5045,7 +5126,7 @@ def auto_resumo(marketplace:str,authorization:str|None=Header(None)):
  with Session() as s:
   ofertas=s.query(Offer).filter_by(tenant_id=tid,marketplace=marketplace).all()
   fin=[x for x in _finance_rows(s,tid) if x.marketplace==marketplace and x.kind=="comissao"]
-  def soma(status):return round(sum(x.amount for x in fin if x.status==status),2)
+  def soma(status):return round(sum(float(x.amount or 0) for x in fin if x.status==status),2)
   melhores=sorted([o for o in ofertas if o.active],key=lambda o:(-(o.commission_rate or 0),
    -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))[:10]
   return {"marketplace":marketplace,"ofertas_ativas":sum(1 for o in ofertas if o.active),

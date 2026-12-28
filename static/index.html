@@ -99,7 +99,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.7</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.5.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -118,7 +118,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.7</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.5.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -541,6 +541,7 @@ function falarParaCampo(id,btn){const SR=window.SpeechRecognition||window.webkit
 
 /* ===== CENTRAL DE OFERTAS 2.0 ===== */
 const SOCIALS=["Instagram","Facebook","WhatsApp Business","TikTok","Telegram","YouTube","Pinterest","Threads"];
+function erroCard(titulo,e,retry){return `<div class="card" style="border:2px solid #dc2626"><h2 style="margin-top:0">🔴 ${esc(titulo)}</h2><p>${esc(e.message||e)}</p><button onclick="${retry}">⟳ Tentar de novo</button></div>`}
 function statusBadge(s){const cor=s==='verde'?'green':(s==='vermelho'?'red':'');return `<span class="badge ${cor}">${s==='verde'?'🟢':s==='amarelo'?'🟡':'🔴'} ${esc(s)}</span>`}
 function downloadAuth(path,nome){fetch(path,{headers:{Authorization:'Bearer '+token}}).then(async r=>{if(!r.ok)throw new Error('Não consegui baixar.');const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nome;a.click()}).catch(e=>toast(e.message))}
 
@@ -559,7 +560,7 @@ function abrirPlataforma(nome,destino){go(destino);let tentativas=0;
   if(el){el.scrollIntoView({behavior:'smooth',block:'start'});el.style.outline='3px solid #ff7a00';setTimeout(()=>el.style.outline='',2600);return}
   if(++tentativas<24)setTimeout(procurar,250)};setTimeout(procurar,120)}
 
-async function vPainel(){let d={},on={};try{d=await api('/api/dashboard');on=await api('/api/onboarding')}catch(e){toast(e.message)}
+async function vPainel(){let d={},on={},erros=[];const [rd,ro]=await Promise.allSettled([api('/api/dashboard'),api('/api/onboarding')]);if(rd.status==='fulfilled')d=rd.value;else erros.push('dashboard: '+rd.reason.message);if(ro.status==='fulfilled')on=ro.value;else erros.push('assistente: '+ro.reason.message);if(erros.length)toast('⚠️ '+erros.join(' · '))
  const feitos=Object.values(on.detectado||{}).filter(Boolean).length;
  $('view').innerHTML=`<div class="card" style="background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff">
  <img class="logo-painel" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Conecte. Divulgue. Venda. Ganhe.">
@@ -582,12 +583,12 @@ async function vPainel(){let d={},on={};try{d=await api('/api/dashboard');on=awa
  .map(x=>`<button class="navy" onclick="go('${x[0]}')">${x[1]}</button>`).join('')}</div>
  <p><small>${esc(d.aviso||'')}</small></p><input readonly value="${esc(linkVitrine())}" onclick="this.select()"></div>`}
 async function vComecar(){let on={},prof={};try{on=await api('/api/onboarding');prof=await api('/api/perfil-afiliado')}catch(e){toast(e.message)}
- const det=on.detectado||{},keys=['perfil','marketplaces','redes','categorias','ia','horarios','vitrine','divulgacao','resultados'];
- const destinos=['comecar','integracoes','redes','comecar','ia','piloto','vitrine','divulgar','financeiro'];
+ const det=on.detectado||{},keys=['perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'];
+ const destinos=['comecar','comecar','integracoes','marketauto','ofertas','redes','ia','piloto','financeiro'];
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🚀 COMEÇAR A GANHAR DINHEIRO</h2>
  <p>Faça uma etapa por vez. Links oficiais, progresso e instruções em português.</p>
  <div style="height:14px;background:#e8eef7;border-radius:99px;overflow:hidden"><div style="height:100%;width:${Object.values(det).filter(Boolean).length/9*100}%;background:#16a34a"></div></div></div>
- ${(on.etapas||[]).map((e,i)=>`<div class="card"><h3 style="margin-top:0">${det[keys[i]]?'✅':'⬜'} Etapa ${i+1} — ${esc(e)}</h3>
+ ${(on.etapas||[]).map((e,i)=>`<div class="card"><h3 style="margin-top:0">${det[keys[i]]?'✅':'⬜'} Etapa ${i+1} — ${esc(e)}</h3><p>${esc((on.instrucoes||[])[i]?.instrucao||'')}</p>
  <button onclick="go('${destinos[i]}')">${det[keys[i]]?'Revisar etapa':'Fazer agora'}</button></div>`).join('')}
  <div class="card"><h3 style="margin-top:0">👤 Perfil de afiliado e categorias</h3>
  <label>Nome público</label><input id="pf_nome" value="${esc(prof.display_name||'')}">
@@ -601,8 +602,8 @@ async function vComecar(){let on={},prof={};try{on=await api('/api/onboarding');
 async function salvarPerfil(){try{await api('/api/perfil-afiliado',{method:'PUT',body:JSON.stringify({
  display_name:$('pf_nome').value,niche:$('pf_nicho').value,categories:$('pf_cats').value.split(',').map(x=>x.trim()).filter(Boolean),
  bio:$('pf_bio').value,logo_url:$('pf_logo').value,banner_url:$('pf_banner').value})});
- await api('/api/onboarding',{method:'PUT',body:JSON.stringify({step:2,done:[1,4],data:{}})});toast('Perfil salvo ✅');vComecar()}catch(e){toast(e.message)}}
-async function vMarketAuto(){let d={items:[]};try{d=await api('/api/marketplaces-auto')}catch(e){toast(e.message)}
+ await api('/api/onboarding',{method:'PUT',body:JSON.stringify({step:3,done:[1,2],data:{}})});toast('Perfil salvo ✅');vComecar()}catch(e){toast(e.message)}}
+async function vMarketAuto(){let d={items:[]};try{d=await api('/api/marketplaces-auto')}catch(e){$('view').innerHTML=erroCard('Marketplaces automáticos',e,'vMarketAuto()');return}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🛒 Marketplaces automáticos oficiais</h2>
  <p>Shopee, AliExpress, Amazon, Awin e Hotmart conectam pela API oficial com as <b>suas</b> credenciais de afiliado, guardadas cifradas só no servidor. Importa produtos/comissões, gera link, sincroniza a cada 30 minutos e registra erros — sem simular nada.</p>
  <p><small>${esc(d.aviso||'')}</small></p></div>
@@ -672,7 +673,7 @@ async function resumoAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+e
  <div class="kpi"><span>❌ Canceladas</span><b>${brl(d.comissoes_canceladas)}</b></div></div>
  ${d.melhores_ofertas.map(o=>`<p><small>⭐ ${esc(o.title)} — ${brl(o.price)}${o.commission_rate?' · comissão '+o.commission_rate+'%':''}</small></p>`).join('')}
  <p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
-async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){toast(e.message)}
+async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){$('view').innerHTML=erroCard('Marketplaces e programas de afiliados',e,'vIntegracoes()');return}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
  <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>
  ${items.map((r,i)=>`<div class="card" data-market="${esc(r.marketplace)}"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.marketplace)} ${statusBadge(r.semaforo)}</h3>
@@ -690,7 +691,7 @@ async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoe
 async function testarIntegracao(m){try{const d=await api('/api/integracoes/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});alert(d.mensagem);vIntegracoes()}catch(e){toast(e.message)}}
 async function importarProdutos(){try{const d=await api('/api/produtos/importar',{method:'POST',body:JSON.stringify({csv:$('imp_csv').value,formato:$('imp_formato').value})});
  toast(`Importados: ${d.criados} novos, ${d.atualizados} atualizados, ${d.ignorados} ignorados.`)}catch(e){toast(e.message)}}
-async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais')).items}catch(e){toast(e.message)}
+async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais')).items}catch(e){$('view').innerHTML=erroCard('Redes sociais',e,'vRedes()');return}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
  <p>Publicação automática só com app/conta oficial aprovada. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
  ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
@@ -923,10 +924,11 @@ async function vAjuda(){let d={topicos:[]};try{d=await api('/api/ajuda')}catch(e
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🎓 ${esc(d.titulo||'Central de ajuda')}</h2>
  <p>${esc(d.aviso||'')}</p><button class="ok" onclick="go('comecar')">🚀 Abrir assistente passo a passo</button></div>
  ${(d.topicos||[]).map(x=>`<div class="card"><h3 style="margin-top:0">${esc(x.titulo)}</h3><p>${esc(x.texto)}</p></div>`).join('')}`}
-async function vAdmin(){let d={items:[]},st={};try{d=await api('/api-admin/clientes');st=await api('/api/status-v2')}catch(e){toast(e.message)}
+async function vAdmin(){let d={items:[]},st={};const [rc,rs]=await Promise.allSettled([api('/api-admin/clientes'),api('/api/diagnostico')]);if(rc.status==='fulfilled')d=rc.value;else toast(rc.reason.message);if(rs.status==='fulfilled')st=rs.value;else toast(rs.reason.message)
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🛠️ Painel administrativo geral</h2>
- <h3>Status profissional 2.1</h3><p>🟢 ${(st.verde||[]).map(esc).join(' · ')}</p><p>🟡 ${(st.amarelo||[]).map(esc).join(' · ')}</p>
- <p>🔴 ${(st.vermelho||[]).length?(st.vermelho||[]).map(esc).join(' · '):'nenhum item interno pendente'}</p></div>
+ <h3>Diagnóstico real ${esc(st.versao||'')}</h3><p><small>${esc(st.regra||'')}</small></p>
+ ${(st.detalhes||[]).map(x=>`<p>${statusBadge(x.semaforo)} <b>${esc(x.nome)}</b>${x.problema?' — '+esc(x.problema):''}${x.ultima_execucao?'<br><small>Última execução: '+new Date(x.ultima_execucao).toLocaleString('pt-BR')+'</small>':''}</p>`).join('')}
+ <button class="sec" onclick="vAdmin()">⟳ Rodar diagnóstico de novo</button></div>
  ${d.items.map(u=>`<div class="card"><h3 style="margin-top:0">${esc(u.empresa||u.nome||u.email)}</h3>
  <p>${esc(u.nome||'')} · ${esc(u.email||'')} · ${esc(u.whatsapp||'')} · plano ${esc(u.plano)} · ${num(u.ofertas)} oferta(s) · ${u.ativo?'ativo':'bloqueado'}</p>
  <div class="bar"><button class="sec sm" onclick="acaoCliente(${u.id},'${u.ativo?'bloquear':'desbloquear'}')">${u.ativo?'Bloquear':'Desbloquear'}</button>

@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.7'
+ assert c.get('/health').json()['versao']=='2.5.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.7'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.5.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -621,4 +621,30 @@ def test_rafael_le_print_ocr_e_responde_pela_tela():
  assert 'não consegui ler texto' in d['resposta']
  html=c.get('/').text
  for m in ['lerPrintOCR','Rafael está lendo seu print','tesseract.js@5','anexo_ocr',"createWorker('por')"]:
+  assert m in html,m
+
+
+def test_manutencao_250_rotas_500_diagnostico_onboarding():
+ r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
+ ha={'Authorization':'Bearer '+r.json()['token']}
+ for rota in ['/api/dashboard','/api/marketplaces-auto','/api/integracoes-v2','/api/redes-sociais','/api/onboarding']:
+  assert c.get(rota).status_code==401,rota
+  assert c.get(rota,headers={'Authorization':'Bearer lixo-sem-ponto'}).status_code==401,rota
+  assert c.get(rota,headers={'Authorization':'Bearer a.b'}).status_code==401,rota
+  resp=c.get(rota,headers=ha);assert resp.status_code==200,(rota,resp.text)
+ on=c.get('/api/onboarding',headers=ha).json()
+ assert on['etapas'][0]=='Configurar perfil' and on['etapas'][2].startswith('Cadastrar-se')
+ assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
+ assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
+ diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
+ diag=diag.json();assert diag['versao']=='2.5.0'
+ nomes={x['nome']:x for x in diag['detalhes']}
+ assert nomes['Banco de dados']['semaforo']=='verde'
+ assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
+ assert nomes['Dashboard']['semaforo']=='verde'
+ # sem credencial aprovada nenhum marketplace pode estar verde (nada ficticio)
+ assert all(x['semaforo']!='verde' for x in diag['detalhes'] if x['nome'].startswith('Marketplace '))
+ assert c.get('/api/status-v2',headers=ha).json()['detalhes']==diag['detalhes']
+ html=c.get('/').text
+ for m in ['erroCard','Promise.allSettled','Diagnóstico real','keys=[\'perfil\',\'categorias\'']:
   assert m in html,m
