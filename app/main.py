@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.4"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.5"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -2825,6 +2825,129 @@ def criar_financeiro(b:FinanceIn,authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:
   r=Finance(tenant_id=tenant(p),**b.model_dump());s.add(r);s.commit();return {"id":r.id}
+
+# ---------- Painel de Afiliados 2.7.5 ----------
+# Quem paga a comissão é cada plataforma, na conta de afiliado do dono
+# (Mercado Pago no Mercado Livre, conta do programa nas demais). Não é
+# preciso API do Mercado Pago na Central para receber: a Central acompanha
+# ofertas, cliques e os valores importados/registrados, e abre o painel
+# oficial de cada plataforma, onde a venda é confirmada e o pagamento cai.
+AFILIADOS_INFO={
+"Mercado Livre":{"portal":"https://www.mercadolivre.com.br/afiliados",
+ "como_paga":"A comissão cai na sua conta Mercado Pago vinculada ao programa de afiliados, depois que a compra pelo seu link é confirmada e passa o prazo de devolução.",
+ "como_saber":"No painel oficial de afiliados do Mercado Livre (botão abaixo) você vê cliques, vendas e comissões; o Mercado Livre também avisa pelo app/e-mail da sua conta.",
+ "quando":"Após a confirmação da compra e o prazo de devolução, conforme as regras do programa mostradas no painel oficial.",
+ "comunicacao":"Painel de afiliados + app/e-mail da sua conta Mercado Livre. A Central não recebe esse aviso sozinha: sem API pública de afiliado, confira no painel oficial e registre aqui o que caiu."},
+"Shopee":{"portal":"https://affiliate.shopee.com.br/",
+ "como_paga":"A comissão é paga pela Shopee na forma cadastrada no programa de afiliados, após a validação do pedido.",
+ "como_saber":"No portal oficial Shopee Afiliados, em relatórios/conversões. Com as credenciais da API salvas em Marketplaces automáticos, a Central importa as conversões sozinha.",
+ "quando":"Depois da validação do pedido, no ciclo de pagamento do programa (regras no portal oficial).",
+ "comunicacao":"Portal oficial e e-mail da conta Shopee; com a API conectada, a Central sincroniza conversões a cada 30 minutos."},
+"Amazon":{"portal":"https://associados.amazon.com.br/",
+ "como_paga":"A Amazon paga na conta bancária (ou forma escolhida) cadastrada no programa Associados, após o envio/confirmação dos pedidos.",
+ "como_saber":"No painel Associados da Amazon, em relatórios de ganhos. A API de produtos exige elegibilidade (vendas qualificadas).",
+ "quando":"No ciclo mensal do programa, após confirmação dos pedidos e valor mínimo, conforme as regras no painel oficial.",
+ "comunicacao":"Painel Associados e e-mail da conta Amazon."},
+"AliExpress":{"portal":"https://portals.aliexpress.com/",
+ "como_paga":"A comissão fica no saldo da sua conta AliExpress Portals e o saque segue as formas do programa.",
+ "como_saber":"No AliExpress Portals, em relatórios de pedidos/comissões. Com a API conectada, a Central importa produtos e links.",
+ "quando":"Após a confirmação/recebimento do pedido pelo comprador, conforme as regras do Portals.",
+ "comunicacao":"Portals oficial e e-mail da conta AliExpress."},
+"Magazine Luiza":{"portal":"https://www.parceiromagalu.com.br/",
+ "como_paga":"A comissão é paga pelo Parceiro Magalu na forma cadastrada na sua conta de parceiro.",
+ "como_saber":"Na sua loja/painel do Parceiro Magalu você vê vendas e comissões.",
+ "quando":"Após a confirmação da venda e o prazo do programa, conforme as regras no painel do parceiro.",
+ "comunicacao":"Painel Parceiro Magalu e e-mail da conta. Sem API pública: link oficial colado na Central."},
+"Americanas":{"portal":"https://www.americanas.com.br/especial/afiliados",
+ "como_paga":"O programa de afiliados Americanas é operado pela rede Awin: a comissão cai na sua conta Awin.",
+ "como_saber":"No painel da Awin (transações) e na página oficial do programa Americanas.",
+ "quando":"Após validação da venda pela loja, no ciclo de pagamento da Awin.",
+ "comunicacao":"Painel Awin e e-mail da conta; com a API Awin conectada, a Central importa transações."},
+"SHEIN":{"portal":"https://m.shein.com/br/affiliate/recruit",
+ "como_paga":"A comissão é paga pela SHEIN na forma cadastrada no programa de afiliados (app/site oficial).",
+ "como_saber":"Na área de afiliado da SHEIN, em comissões/relatórios.",
+ "quando":"Após a confirmação do pedido, no ciclo do programa.",
+ "comunicacao":"App/site oficial da SHEIN e e-mail da conta."},
+"Awin":{"portal":"https://www.awin.com/br/afiliados",
+ "como_paga":"A Awin paga na conta bancária cadastrada na sua conta de publisher, somando as lojas aprovadas.",
+ "como_saber":"No painel Awin, em transações/comissões. Com a API conectada, a Central importa sem duplicar.",
+ "quando":"Após a loja validar a venda, no ciclo de pagamento da Awin.",
+ "comunicacao":"Painel Awin e e-mail da conta."},
+"Hotmart":{"portal":"https://hotmart.com/pt-br/afiliados",
+ "como_paga":"A comissão cai no saldo da sua conta Hotmart e o saque vai para a conta cadastrada.",
+ "como_saber":"No painel Hotmart, em vendas/comissões. Com a API conectada, a Central importa o histórico.",
+ "quando":"Após o prazo de garantia do produto, conforme as regras da Hotmart.",
+ "comunicacao":"Painel Hotmart e e-mail da conta."},
+"Eduzz":{"portal":"https://www.eduzz.com/",
+ "como_paga":"A comissão cai no saldo da sua conta Eduzz, com saque para a conta cadastrada.",
+ "como_saber":"No painel Eduzz, em vendas/comissões.",
+ "quando":"Após o prazo de garantia, conforme as regras da Eduzz.",
+ "comunicacao":"Painel Eduzz e e-mail da conta."},
+"Monetizze":{"portal":"https://www.monetizze.com.br/",
+ "como_paga":"A comissão cai no saldo da sua conta Monetizze, com saque para a conta cadastrada.",
+ "como_saber":"No painel Monetizze, em vendas/comissões.",
+ "quando":"Após o prazo de garantia, conforme as regras da Monetizze.",
+ "comunicacao":"Painel Monetizze e e-mail da conta."}}
+class AfiliadoStatusIn(BaseModel):status_cadastro:str;affiliate_id:str=""
+class PagamentoAfiliadoIn(BaseModel):marketplace:str;amount:float;description:str=""
+def _painel_afiliados(s,tid):
+ rows={r.marketplace:r for r in s.query(Integration).filter_by(tenant_id=tid).all()}
+ ofertas=s.query(Offer).filter_by(tenant_id=tid,active=1).all()
+ cliques={}
+ for c in s.query(Click).filter_by(tenant_id=tid).all():cliques[c.offer_id]=cliques.get(c.offer_id,0)+1
+ fin=s.query(Finance).filter_by(tenant_id=tid,kind="comissao").all()
+ items=[]
+ for m,info in AFILIADOS_INFO.items():
+  ofs=[o for o in ofertas if o.marketplace==m]
+  fs=[r for r in fin if r.marketplace==m]
+  soma=lambda st:round(sum(float(r.amount or 0) for r in fs if r.status==st),2)
+  r=rows.get(m);status=(r.status if r else "") or ""
+  if status=="conectado":semaforo,cadastro="verde","🟢 Conectado — API oficial testada"
+  elif ofs:semaforo,cadastro="verde","🟢 Afiliado ativo — link em uso na Central"
+  elif r and r.credentials_enc:semaforo,cadastro="amarelo","🟡 Credenciais salvas — aguardando teste/aprovação"
+  elif status and status!="não conectado":semaforo,cadastro="amarelo","🟡 "+status
+  else:semaforo,cadastro="vermelho","🔴 Sem cadastro registrado na Central"
+  items.append({"marketplace":m,**MARKET_INFO.get(m,{}),**info,
+   "status_cadastro":cadastro,"semaforo":semaforo,"affiliate_id":r.affiliate_id if r else "",
+   "credenciais_salvas":bool(r and r.credentials_enc),
+   "ofertas_ativas":len(ofs),"cliques":sum(cliques.get(o.id,0) for o in ofs),
+   "estimada_catalogo":round(sum(float(o.price or 0)*float(o.commission_rate or 0)/100 for o in ofs),2),
+   "pendentes":soma("pendente"),"aprovadas":soma("aprovada"),
+   "recebidas":soma("recebida"),"canceladas":soma("cancelada"),
+   "ultimo_erro":(r.last_error if r else "") or ""})
+ tot=lambda k:round(sum(i[k] for i in items),2)
+ return {"items":items,"resumo":{"pendentes":tot("pendentes"),"aprovadas":tot("aprovadas"),
+  "recebidas":tot("recebidas"),"canceladas":tot("canceladas"),
+  "estimada_catalogo":tot("estimada_catalogo"),"cliques":sum(i["cliques"] for i in items),
+  "ofertas_ativas":sum(i["ofertas_ativas"] for i in items)},
+  "aviso":"Quem paga é cada plataforma, direto na sua conta de afiliado dela (no Mercado Livre, na conta Mercado Pago vinculada). Não precisa cadastrar API do Mercado Pago na Central para receber. A plataforma confirma a venda e avisa no painel oficial dela (e por app/e-mail); aqui você acompanha ofertas, cliques e os valores importados ou registrados, sem simulação."}
+@app.get("/api/painel-afiliados")
+def painel_afiliados(authorization:str|None=Header(None)):
+ p=auth(authorization)
+ with Session() as s:return _painel_afiliados(s,tenant(p))
+@app.put("/api/painel-afiliados/{marketplace}")
+def painel_afiliados_status(marketplace:str,b:AfiliadoStatusIn,authorization:str|None=Header(None)):
+ p=auth(authorization)
+ if marketplace not in AFILIADOS_INFO:raise HTTPException(400,"Plataforma inválida")
+ mapa={"aguardando":"aguardando aprovação da plataforma","aprovado":"aprovado — link manual",
+       "nao_cadastrado":"não conectado"}
+ if b.status_cadastro not in mapa:raise HTTPException(400,"Situação inválida")
+ with Session() as s:
+  r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=marketplace).first() or Integration(tenant_id=tenant(p),marketplace=marketplace)
+  if r.status!="conectado":r.status=mapa[b.status_cadastro]
+  if b.affiliate_id.strip():r.affiliate_id=b.affiliate_id.strip()[:160]
+  s.add(r);s.commit();return {"ok":True,"status_cadastro":r.status}
+@app.post("/api/painel-afiliados/pagamento",status_code=201)
+def painel_afiliados_pagamento(b:PagamentoAfiliadoIn,authorization:str|None=Header(None)):
+ p=auth(authorization)
+ if b.marketplace not in AFILIADOS_INFO:raise HTTPException(400,"Plataforma inválida")
+ if not b.amount or b.amount<=0:raise HTTPException(400,"Informe o valor que caiu na sua conta.")
+ with Session() as s:
+  r=Finance(tenant_id=tenant(p),kind="comissao",marketplace=b.marketplace,
+   description=(b.description.strip() or f"Pagamento de comissão recebido — {b.marketplace}")[:240],
+   amount=round(float(b.amount),2),status="recebida",source="manual-painel-afiliados")
+  s.add(r);s.commit();return {"id":r.id,"ok":True}
+
 @app.get("/api/planos")
 def planos(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -3226,12 +3349,16 @@ def rafael(texto):
                 "cole no campo 'Cole aqui o link do Mercado Livre' e toque em Preencher automaticamente. Produto, "
                 "preco e foto preenchem sozinhos; confira e toque em "
                 "Salvar na vitrine.", "duvida", None)
-    if tem("comissao", "quanto ganho", "quanto vou ganhar"):
-        return ("A comissao e o percentual que o app do marketplace mostra "
-                "ao escolher o produto (ex.: 'Ganhe ate 12%'). Coloque esse "
-                "numero no campo Comissao estimada da oferta. Ela so vira "
-                "recebida depois que o marketplace confirma a venda, em "
-                "Meus ganhos.", "duvida", None)
+    if tem("comissao", "quanto ganho", "quanto vou ganhar", "painel de afiliados",
+           "como eles pagam", "como paga", "mercado pago"):
+        return ("Quem paga a comissao e cada plataforma, direto na sua conta "
+                "de afiliado dela (no Mercado Livre, na conta Mercado Pago "
+                "vinculada) — nao precisa API do Mercado Pago na Central. "
+                "A plataforma confirma a venda e avisa no painel oficial "
+                "dela. Abra o menu Painel de Afiliados: la tem, por "
+                "plataforma, como paga, como saber, quando cai, o botao do "
+                "painel oficial e os valores pendentes/aprovados/recebidos "
+                "acompanhados aqui, sem simulacao.", "duvida", None)
     if tem("oferta", "produto", "cupom", "comparador", "marketplace",
            "afiliado", "clique", "comiss", "integra", "configur", "loja",
            "vitrine", "alerta", "cadastro", "login", "senha", "plano",
@@ -4817,7 +4944,7 @@ def ajuda():
  ("Como ativar o piloto automático","Configure canais, horários e aprovação; ele cria a fila sem duplicar e pausa tudo com um botão."),
  ("Como divulgar a vitrine","Copie o link da vitrine e compartilhe só com quem autorizou receber."),
  ("Como acompanhar comissões","Financeiro separa pendente, aprovada, recebida e cancelada."),
- ("Como receber pagamentos","O pagamento é feito pelo marketplace conforme as regras dele; confira o relatório oficial.")]
+ ("Como receber pagamentos","Quem paga é cada plataforma, direto na sua conta de afiliado dela (Mercado Livre: conta Mercado Pago vinculada). Não precisa API do Mercado Pago na Central. Acompanhe por plataforma no menu Painel de Afiliados e confirme no painel oficial de cada uma.")]
  return {"titulo":"APRENDA A GANHAR DINHEIRO COM AFILIADOS","topicos":[{"titulo":a,"texto":b} for a,b in topics],
  "aviso":"Sem promessa de venda ou lucro garantido."}
 def _diagnostico(s,p):

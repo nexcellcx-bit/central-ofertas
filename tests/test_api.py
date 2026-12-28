@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.4'
+ assert c.get('/health').json()['versao']=='2.7.5'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -30,7 +30,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.4'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.5'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -638,7 +638,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.4'
+ diag=diag.json();assert diag['versao']=='2.7.5'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -653,7 +653,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.4'
+ assert c.get('/health').json()['versao']=='2.7.5'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -795,4 +795,35 @@ def test_274_janela_eletronico_varias_fotos():
  assert j['images']==fotos[:2] and j['image_url']==fotos[0] and j['eletronico'] is True
  html=c.get('/').text
  for m in ('fab-mais','abrirJanelaEletronico','Sincronizar preço e foto pelo link','Adicionar fotos do aparelho','Salvar no painel de eletrônicos','galeria'):
+  assert m in html,m
+
+
+def test_275_painel_afiliados_comissoes_pagamento():
+ assert c.get('/api/painel-afiliados').status_code==401
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.get('/api/painel-afiliados',headers=h);assert d.status_code==200,d.text;j=d.json()
+ nomes=[i['marketplace'] for i in j['items']]
+ for m in ('Mercado Livre','Shopee','Amazon','AliExpress','Magazine Luiza','Americanas','SHEIN','Awin','Hotmart'):
+  assert m in nomes,m
+ ml=[i for i in j['items'] if i['marketplace']=='Mercado Livre'][0]
+ assert ml['portal']=='https://www.mercadolivre.com.br/afiliados'
+ assert 'Mercado Pago' in ml['como_paga'] and ml['ofertas_ativas']>=1
+ assert ml['semaforo']=='verde'  # link de afiliado em uso
+ assert 'Não precisa cadastrar API do Mercado Pago' in j['aviso']
+ assert c.put('/api/painel-afiliados/Shopee',headers=h,
+  json={'status_cadastro':'aguardando','affiliate_id':''}).status_code==200
+ j2=c.get('/api/painel-afiliados',headers=h).json()
+ sh=[i for i in j2['items'] if i['marketplace']=='Shopee'][0]
+ assert 'aguardando aprovação' in sh['status_cadastro'] and sh['semaforo']=='amarelo'
+ antes=j2['resumo']['recebidas']
+ p=c.post('/api/painel-afiliados/pagamento',headers=h,
+  json={'marketplace':'Mercado Livre','amount':34.80,'description':'Comissão teste painel'})
+ assert p.status_code==201,p.text
+ j3=c.get('/api/painel-afiliados',headers=h).json()
+ assert round(j3['resumo']['recebidas']-antes,2)==34.80
+ assert c.post('/api/painel-afiliados/pagamento',headers=h,
+  json={'marketplace':'Mercado Livre','amount':0}).status_code==400
+ html=c.get('/').text
+ for m in ('Painel de Afiliados','vAfiliados','Abrir painel oficial de afiliados',
+           'Registrar pagamento recebido','Como eles se comunicam'):
   assert m in html,m

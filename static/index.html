@@ -117,7 +117,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.4</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.5</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -141,7 +141,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.4</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.5</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -182,7 +182,7 @@ const MENU=[['painel','🏠 Painel'],['comecar','🚀 Começar a ganhar dinheiro
 ['ofertas','🏷️ Minhas ofertas'],['eletronicos','📱 Eletrônicos'],['divulgar','📣 Criar divulgação'],['vitrine','🛍️ Minha vitrine'],
 ['integracoes','🔌 Marketplaces'],['marketauto','🛒 Marketplaces automáticos'],['redes','📱 Redes sociais'],['ia','🤖 Inteligência artificial'],
 ['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Piloto automático'],['campanhas','📣 Campanhas'],
-['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios e análise'],['plano','💳 Meu plano'],
+['financeiro','💰 Meus ganhos'],['afiliados','🤝 Painel de Afiliados'],['analise','📊 Relatórios e análise'],['plano','💳 Meu plano'],
 ['ajuda','🎓 Central de ajuda'],['admin','🛠️ Painel administrativo'],
 ['solicitacao','💬 Chat com Rafael'],['ideias','💬 Conversas dos vendedores'],['config','⚙️ Configurações']];
 const MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"];
@@ -239,7 +239,7 @@ function go(t,opt={}){if(t!==tela&&!opt.voltar)historico.push(tela);tela=t;$('si
  $('title').textContent=(MENU.find(m=>m[0]===t)||[])[1]?.replace(/^\S+\s/,'')||t;
  ({painel:vPainel,comecar:vComecar,produtos:vProdutos,ofertas:vOfertas,eletronicos:vEletronicos,divulgar:vDivulgar,vitrine:vVitrine,
    integracoes:vIntegracoes,marketauto:vMarketAuto,redes:vRedes,ia:vIA,agendamentos:vAgendamentos,piloto:vPiloto,campanhas:vCampanhas,
-   financeiro:vFinanceiro,analise:vAnalise,plano:vPlano,ajuda:vAjuda,admin:vAdmin,
+   financeiro:vFinanceiro,afiliados:vAfiliados,analise:vAnalise,plano:vPlano,ajuda:vAjuda,admin:vAdmin,
    solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
 async function refresh(){try{await boot();toast('Atualizado.')}catch(e){toast(e.message)}}
 function linkVitrine(){return location.origin+'/?loja='+(me?me.slug:'ideia')}
@@ -684,7 +684,7 @@ async function vPainel(){let d={},on={},erros=[];const [rd,ro]=await Promise.all
  <div class="card"><h3 style="margin-top:0">Ações rápidas</h3><div class="bar">
  ${[['divulgar','🚀 Divulgar TODOS'],['produtos','🔎 Buscar ofertas'],['integracoes','🔌 Conectar marketplaces'],['redes','📱 Redes sociais'],
  ['ia','🤖 Inteligência artificial'],['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Automação'],['vitrine','🛍️ Minha vitrine'],
- ['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios'],['config','⚙️ Configurações'],['ajuda','🎓 Central de ajuda']]
+ ['financeiro','💰 Meus ganhos'],['afiliados','🤝 Painel de Afiliados'],['analise','📊 Relatórios'],['config','⚙️ Configurações'],['ajuda','🎓 Central de ajuda']]
  .map(x=>`<button class="navy" onclick="go('${x[0]}')">${x[1]}</button>`).join('')}</div>
  <p><small>${esc(d.aviso||'')}</small></p><input readonly value="${esc(linkVitrine())}" onclick="this.select()"></div>`}
 async function vComecar(){let on={},prof={};try{on=await api('/api/onboarding');prof=await api('/api/perfil-afiliado')}catch(e){toast(e.message)}
@@ -1081,6 +1081,54 @@ async function importarFinanceiro(){try{const d=await api('/api/financeiro/impor
 async function addFinanceiro2(){try{await api('/api/financeiro',{method:'POST',body:JSON.stringify({kind:$('f_kind').value,
  marketplace:$('f_market').value,description:$('f_desc').value,amount:dinheiro($('f_amount').value),status:$('f_status').value,
  source:'manual',product:$('f_product').value,campaign:$('f_campaign').value})});toast('Lançado ✅');vFinanceiro()}catch(e){toast(e.message)}}
+
+async function vAfiliados(){let d={items:[],resumo:{}};try{d=await api('/api/painel-afiliados')}catch(e){$('view').innerHTML=erroCard('Painel de Afiliados',e,'vAfiliados()');return}
+ const r=d.resumo||{};
+ $('view').innerHTML=`<div class="card" style="background:linear-gradient(135deg,#071a33,#0b4f8a);color:#fff">
+ <h2 style="margin:0">🤝 Painel de Afiliados</h2>
+ <p>${esc(d.aviso||'')}</p></div>
+ <div class="kpis">${[['⏳ Pendentes',brl(r.pendentes)],['✅ Aprovadas',brl(r.aprovadas)],
+ ['💰 Recebidas',brl(r.recebidas)],['❌ Canceladas',brl(r.canceladas)],
+ ['🧮 Estimada no catálogo',brl(r.estimada_catalogo)],['👆 Cliques',num(r.cliques)],
+ ['🏷️ Ofertas ativas',num(r.ofertas_ativas)]].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
+ ${d.items.map((x,i)=>`<div class="card" data-market="${esc(x.marketplace)}">
+ <h3 style="margin-top:0">${logoMarket(x.marketplace)} ${statusBadge(x.semaforo)}</h3>
+ <p><span class="badge">${esc(x.status_cadastro)}</span>${x.affiliate_id?' <small>ID de afiliado: '+esc(x.affiliate_id)+'</small>':''}</p>
+ <p><b>💸 Como paga:</b> ${esc(x.como_paga)}<br>
+ <b>👀 Como fico sabendo:</b> ${esc(x.como_saber)}<br>
+ <b>📅 Quando cai:</b> ${esc(x.quando)}<br>
+ <b>✉️ Como eles se comunicam:</b> ${esc(x.comunicacao)}</p>
+ <div class="kpis">
+ <div class="kpi"><span>🏷️ Ofertas</span><b>${num(x.ofertas_ativas)}</b></div>
+ <div class="kpi"><span>👆 Cliques</span><b>${num(x.cliques)}</b></div>
+ <div class="kpi"><span>🧮 Estimada catálogo</span><b>${brl(x.estimada_catalogo)}</b></div>
+ <div class="kpi"><span>⏳ Pendentes</span><b>${brl(x.pendentes)}</b></div>
+ <div class="kpi"><span>✅ Aprovadas</span><b>${brl(x.aprovadas)}</b></div>
+ <div class="kpi"><span>💰 Recebidas</span><b>${brl(x.recebidas)}</b></div>
+ <div class="kpi"><span>❌ Canceladas</span><b>${brl(x.canceladas)}</b></div></div>
+ ${x.ultimo_erro?`<p style="color:#b91c1c"><small>Último erro: ${esc(x.ultimo_erro)}</small></p>`:''}
+ <div class="bar"><a href="${esc(x.portal)}" target="_blank" rel="noopener"><button class="ok">🤝 Abrir painel oficial de afiliados</button></a>
+ ${x.cadastro&&x.cadastro!==x.portal?`<a href="${esc(x.cadastro)}" target="_blank" rel="noopener"><button class="navy">Cadastrar como afiliado</button></a>`:''}
+ <button class="sec" onclick="abrirPlataforma('${esc(x.marketplace)}','${['Shopee','Amazon','AliExpress','Awin','Hotmart','Mercado Livre','Magazine Luiza'].includes(x.marketplace)?'marketauto':'integracoes'}')">🔌 Conectar / configurar</button></div>
+ <div class="f2"><div><label>Minha situação nesta plataforma</label>
+ <select id="af_status_${i}"><option value="aprovado">✅ Já sou afiliado aprovado</option>
+ <option value="aguardando">⏳ Cadastro enviado — aguardando aprovação</option>
+ <option value="nao_cadastrado">🔴 Ainda não cadastrei</option></select></div>
+ <div><label>Meu ID de afiliado (opcional)</label><input id="af_id_${i}" value="${esc(x.affiliate_id||'')}"></div></div>
+ <button class="navy" onclick="salvarSituacaoAfiliado(${i},'${esc(x.marketplace)}')">💾 Salvar minha situação</button>
+ <div class="f2"><div><label>Caiu pagamento? Valor recebido (R$)</label><input id="af_valor_${i}" placeholder="Ex.: 34,80"></div>
+ <div><label>Descrição (opcional)</label><input id="af_desc_${i}" placeholder="Ex.: comissão panelas Brinox"></div></div>
+ <button class="ok" onclick="registrarPagamentoAfiliado(${i},'${esc(x.marketplace)}')">💰 Registrar pagamento recebido</button>
+ </div>`).join('')}`}
+async function salvarSituacaoAfiliado(i,m){try{await api('/api/painel-afiliados/'+encodeURIComponent(m),
+ {method:'PUT',body:JSON.stringify({status_cadastro:$('af_status_'+i).value,affiliate_id:$('af_id_'+i).value})});
+ toast('Situação salva ✅');vAfiliados()}catch(e){toast(e.message)}}
+async function registrarPagamentoAfiliado(i,m){const valor=dinheiro($('af_valor_'+i).value);
+ if(!valor){toast('Informe o valor que caiu na sua conta.');$('af_valor_'+i).focus();return}
+ try{await api('/api/painel-afiliados/pagamento',{method:'POST',body:JSON.stringify(
+ {marketplace:m,amount:valor,description:$('af_desc_'+i).value})});
+ toast('💰 Pagamento registrado como recebido ✅');vAfiliados()}catch(e){toast(e.message)}}
+
 async function vAnalise(){let d={};try{d=await api('/api/analise-inteligente')}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📊 Análise inteligente</h2>
  <h3>Produtos com mais cliques</h3>${(d.melhores_produtos||[]).map(x=>`<p><b>${esc(x.title)}</b> — ${num(x.cliques)} clique(s)</p>`).join('')||'<p>Sem dados ainda.</p>'}
