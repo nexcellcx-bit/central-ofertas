@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.0"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.1"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3157,7 +3157,7 @@ def _limpar_ocr(ocr):
 _TELAS_PRINT=[
  (("criar divulgacao","divulgar todos","falta compartilhar","log de envio"),
   "a tela Criar divulgação",
-  "Nela você marca as plataformas, toca em GERAR ANÚNCIOS DE TODOS E AGENDAR e confere no resumo ✅ Enviados · 🟡 Na fila · 🟠 Falta compartilhar e no log de envio. Só conta como enviado quando a rede confirma ou você toca em Já compartilhei."),
+  "Nela você marca as plataformas, toca em GERAR ANÚNCIOS DE TODOS E AGENDAR e toca nos cartões ✅ Enviados · 🟡 Na fila · 🟠 Falta compartilhar · ⚪ Cancelados/pausados para ver as divulgações de cada um, e confere o log de envio. Só conta como enviado quando a rede confirma ou você toca em Já compartilhei."),
  (("minhas ofertas","cole aqui o link","adicionar produto","salvar na vitrine"),
   "a tela Minhas ofertas",
   "É aí que adiciona produto: cole o link de afiliado no campo do topo, toque em Preencher automaticamente, confira preço/comissão e toque em Salvar na vitrine."),
@@ -4162,19 +4162,26 @@ def _pub_log(s,r,action,detail=""):
 def _log_dict(x):
  return {"id":x.id,"publication_id":x.publication_id,"title":x.title,"channel":x.channel,"action":x.action,"detail":x.detail,
  "created_at":x.created_at.isoformat() if x.created_at else None}
+def _pub_grupo(r):
+ """Grupo dos 4 cartões clicáveis do resumo de envio (área verde)."""
+ if _pub_estado(r)["foi"]:return "enviados"
+ if r.status=="agendada":return "na_fila"
+ if r.status in ("aguardando aprovação","manual assistida","aguardando conexão"):return "falta_compartilhar"
+ if r.status in ("cancelada","pausada"):return "cancelados_pausados"
+ return "outros"
 def _pub_resumo(rows):
  return {"total":len(rows),
- "enviados":sum(1 for r in rows if _pub_estado(r)["foi"]),
- "na_fila":sum(1 for r in rows if r.status=="agendada"),
- "falta_compartilhar":sum(1 for r in rows if r.status in ("aguardando aprovação","manual assistida","aguardando conexão")),
- "cancelados_pausados":sum(1 for r in rows if r.status in ("cancelada","pausada"))}
+ "enviados":sum(1 for r in rows if _pub_grupo(r)=="enviados"),
+ "na_fila":sum(1 for r in rows if _pub_grupo(r)=="na_fila"),
+ "falta_compartilhar":sum(1 for r in rows if _pub_grupo(r)=="falta_compartilhar"),
+ "cancelados_pausados":sum(1 for r in rows if _pub_grupo(r)=="cancelados_pausados")}
 def _pub_dict(r,logs=None):
  base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
  d={"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
  "created_at":r.created_at.isoformat() if r.created_at else None,"external_id":getattr(r,"external_id","") or "","external_url":getattr(r,"external_url","") or "",
-  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),**_pub_estado(r)}
+  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),**_pub_estado(r)}
  if logs is not None:d["log"]=[_log_dict(x) for x in logs]
  return d
 def _campaign_dict(r):

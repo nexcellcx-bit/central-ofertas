@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.0'
+ assert c.get('/health').json()['versao']=='2.8.1'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.1'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.0'
+ diag=diag.json();assert diag['versao']=='2.8.1'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.0'
+ assert c.get('/health').json()['versao']=='2.8.1'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1061,7 +1061,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.0'
+ assert c.get('/health').json()['versao']=='2.8.1'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1111,3 +1111,38 @@ def test_280_meta_oauth_oficial(monkeypatch):
  replay=c.get('/api/meta/callback',params={'code':'codigo-teste','state':state})
  assert 'já foi usado' in replay.text
  assert len(trocas)==2
+
+
+def test_cartoes_resumo_envio_clicaveis_filtros():
+ # captura 28/12: area verde Enviados/Na fila/Falta compartilhar/Cancelados
+ # viram botoes grandes que filtram a lista logo abaixo
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ assert r.status_code==200,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ d=c.get('/api/publicacoes',headers=h).json()
+ grupos={'enviados','na_fila','falta_compartilhar','cancelados_pausados'}
+ assert all(x['grupo'] in grupos|{'outros'} for x in d['items'])
+ for g in grupos:
+  assert d['resumo'][g]==sum(1 for x in d['items'] if x['grupo']==g),g
+ # cancelar uma que falta compartilhar move de grupo e contagem acompanha
+ falta=[x for x in d['items'] if x['grupo']=='falta_compartilhar']
+ if falta:
+  antes=d['resumo']['cancelados_pausados']
+  a=c.post(f"/api/publicacoes/{falta[0]['id']}/acao",headers=h,json={'acao':'cancelar'}).json()
+  assert a['grupo']=='cancelados_pausados'
+  d2=c.get('/api/publicacoes',headers=h).json()
+  assert d2['resumo']['cancelados_pausados']==antes+1
+  assert d2['resumo']['falta_compartilhar']==d['resumo']['falta_compartilhar']-1
+ html=c.get('/').text
+ for m in ['envio-status-btn','data-status-envio','aria-pressed','filtrarStatusEnvio',
+           'renderListaStatusEnvio','lista-status-envio','Ver todas','toque para ver',
+           'selecionado — toque para ver todas','Nenhuma divulgação enviada ainda',
+           'publicacaoCardHtml','grupoPublicacao','atualizarContagensEnvio']:
+  assert m in html,m
+ # os 4 cartoes sao botoes de verdade, nao divs
+ for g in ['enviados','na_fila','falta_compartilhar','cancelados_pausados']:
+  assert f"btn('{g}')" in html
+ assert '<div>✅ Enviados' not in html
+ # acoes existentes preservadas no card filtrado
+ for m in ['Compartilhar agora','Já compartilhei','Cancelar','Publicar automático agora']:
+  assert m in html,m
