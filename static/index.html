@@ -99,7 +99,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.5.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.6.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -118,7 +118,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.5.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.6.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -691,10 +691,37 @@ async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoe
 async function testarIntegracao(m){try{const d=await api('/api/integracoes/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});alert(d.mensagem);vIntegracoes()}catch(e){toast(e.message)}}
 async function importarProdutos(){try{const d=await api('/api/produtos/importar',{method:'POST',body:JSON.stringify({csv:$('imp_csv').value,formato:$('imp_formato').value})});
  toast(`Importados: ${d.criados} novos, ${d.atualizados} atualizados, ${d.ignorados} ignorados.`)}catch(e){toast(e.message)}}
-async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais')).items}catch(e){$('view').innerHTML=erroCard('Redes sociais',e,'vRedes()');return}
+async function vRedes(){let items=[],meta={};try{const d=await api('/api/redes-sociais');items=d.items;meta=d.meta||{}}catch(e){$('view').innerHTML=erroCard('Redes sociais',e,'vRedes()');return}
+ const fb=meta.facebook||{},ig=meta.instagram||{};
+ const metaCard=`<div class="card" style="border:3px solid #1877f2">
+ <h2 style="margin-top:0">📘📸 Facebook + Instagram automático (Meta oficial)</h2>
+ <p><span class="badge">${meta.conectado?'🟢 Facebook conectado':'🟡 Facebook: '+esc(fb.status||'não conectado')}</span>
+ <span class="badge">${meta.instagram_conectado?'🟢 Instagram conectado':'🟡 Instagram: '+esc(ig.status||'não conectado')}</span></p>
+ ${fb.account_name||ig.handle?`<p><b>Página:</b> ${esc(fb.account_name||meta.page_id||'')} ${ig.handle?'· <b>Instagram:</b> '+esc(ig.handle):''}</p>`:''}
+ ${fb.ultimo_erro||ig.ultimo_erro?`<p style="color:#b91c1c"><b>Último erro:</b> ${esc(fb.ultimo_erro||ig.ultimo_erro)}</p>`:''}
+ <p>Depois de conectado e testado, <b>Divulgar TODOS agenda e a Central posta sozinha</b> na Página e no Instagram profissional, com log de enviado/erro. Sem teste aprovado pela Meta, nada é fingido.</p>
+ <details open><summary><b>Passo a passo da conexão oficial</b></summary>
+ <ol>${(meta.guia||[]).map(x=>`<li style="margin:8px 0">${esc(x)}</li>`).join('')}</ol>
+ <div class="bar">
+ <a href="${esc((meta.links||{}).business_suite||'https://business.facebook.com/')}" target="_blank" rel="noopener"><button class="navy">1. Meta Business Suite</button></a>
+ <a href="${esc((meta.links||{}).apps_meta||'https://developers.facebook.com/apps/')}" target="_blank" rel="noopener"><button class="navy">2. Apps da Meta</button></a>
+ <a href="${esc((meta.links||{}).graph_explorer||'https://developers.facebook.com/tools/explorer/')}" target="_blank" rel="noopener"><button class="navy">3. Gerar token da Página</button></a></div>
+ <p><small>Permissões do token: <b>${esc((meta.permissoes||[]).join(', '))}</b></small></p></details>
+ <label>ID da Página do Facebook (só números)</label><input id="meta_page_id" inputmode="numeric" value="${esc(meta.page_id||'')}" placeholder="Ex.: 123456789012345">
+ <label>Nome da Página (opcional)</label><input id="meta_page_name" value="${esc(fb.account_name||'')}" placeholder="Nome da sua Página">
+ <label>ID do Instagram profissional (opcional — o teste descobre)</label><input id="meta_ig_id" inputmode="numeric" value="${esc(meta.ig_user_id||'')}" placeholder="Deixe vazio para descobrir pelo vínculo">
+ <label>@ do Instagram (opcional)</label><input id="meta_handle" value="${esc(ig.handle||'')}" placeholder="@conexcell_cx">
+ <label>Token de acesso da Página (cole só aqui dentro — nunca no chat/print)</label>
+ <div class="eye"><input id="meta_token" type="password" autocomplete="off" placeholder="${meta.credenciais_salvas?'Já salvo cifrado — cole só para trocar':'Token da Página com as permissões acima'}">
+ <button type="button" onclick="toggleEyeId('meta_token')">👁️</button></div>
+ <div class="bar" style="margin-top:10px"><button onclick="salvarMeta()">💾 Salvar credenciais</button>
+ <button class="ok" onclick="testarMeta()">✅ Testar conexão real</button>
+ ${meta.credenciais_salvas?`<button class="sec" onclick="desconectarMeta()">Desconectar</button>`:''}</div>
+ <p id="meta_result"><small>Verde só quando a Meta confirma. Se der erro, ele aparece aqui e no log — sem fingir conexão.</small></p></div>`;
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
- <p>Publicação automática só com app/conta oficial aprovada. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
- ${items.map((r,i)=>`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
+ <p>Publicação automática só com app/conta oficial aprovada. Facebook + Instagram conectam no cartão azul abaixo. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
+ ${metaCard}
+ ${items.map((r,i)=>['Facebook','Instagram'].includes(r.platform)?'':`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
  <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.regra)}<br>${esc(r.solucao||'')}</small></p>
  <a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Abrir cadastro oficial</button></a>
  <label>Perfil / página / canal</label><input id="soc_handle_${i}" value="${esc(r.handle)}" placeholder="@seuperfil">
@@ -702,6 +729,14 @@ async function vRedes(){let items=[];try{items=(await api('/api/redes-sociais'))
  <button type="button" onclick="toggleEyeId('soc_cred_${i}')">👁️</button></div>
  <label><input type="checkbox" id="soc_consent_${i}" ${r.consent?'checked':''} style="width:auto"> Destinatários autorizaram receber (obrigatório no WhatsApp)</label><br>
  <button onclick="salvarRede(${i},'${esc(r.platform)}')">Salvar / conectar</button></div>`).join('')}`}
+async function salvarMeta(){try{const d=await api('/api/redes-sociais/meta',{method:'PUT',body:JSON.stringify({
+ page_id:$('meta_page_id').value,page_name:$('meta_page_name').value,ig_user_id:$('meta_ig_id').value,
+ handle:$('meta_handle').value,page_access_token:$('meta_token').value,consent:1})});
+ toast('✅ '+d.status);vRedes()}catch(e){toast(e.message);if($('meta_result'))$('meta_result').innerHTML='<b style="color:#b91c1c">'+esc(e.message)+'</b>'}}
+async function testarMeta(){if($('meta_result'))$('meta_result').innerHTML='⏳ Testando na Meta (Graph API oficial)...';
+ try{const d=await api('/api/redes-sociais/meta/testar',{method:'POST',body:'{}'});toast(d.mensagem);vRedes()}
+ catch(e){toast(e.message);if($('meta_result'))$('meta_result').innerHTML='<b style="color:#b91c1c">🔴 '+esc(e.message)+'</b>'}}
+async function desconectarMeta(){try{await api('/api/redes-sociais/meta/desconectar',{method:'POST',body:'{}'});toast('Facebook/Instagram desconectados');vRedes()}catch(e){toast(e.message)}}
 async function salvarRede(i,platform){try{const d=await api('/api/redes-sociais',{method:'PUT',body:JSON.stringify({
  platform,handle:$('soc_handle_'+i).value,credentials:$('soc_cred_'+i).value,consent:$('soc_consent_'+i).checked?1:0})});
  toast(d.status);vRedes()}catch(e){toast(e.message)}}
@@ -800,6 +835,7 @@ async function vAgendamentos(){let items=[],resumo={},log=[];try{const d=await a
  <details><summary>Ver texto do anúncio</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>
  ${logEnvioHtml(r.log)}
  <div class="bar" style="margin-top:10px">${!r.foi&&r.status!=='cancelada'?`${r.share_url?`<a href="${esc(r.share_url)}" target="_blank" rel="noopener"><button class="ok sm">📲 Compartilhar agora</button></a>`:''}
+ ${['Facebook','Instagram'].includes(r.channel)?`<button class="ok sm" onclick="acaoPublicacao(${r.id},'publicar-agora')">🚀 Publicar automático agora</button>`:''}
  <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente')">✅ Já compartilhei</button>
  <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar')">Cancelar</button>`:''}</div></div>`).join('')||'<div class="card">Nenhum anúncio ainda.</div>'}
  <div class="card"><h2 style="margin-top:0">🧾 Log de envio</h2>${logEnvioHtml(log)||'<p>Nenhum registro ainda.</p>'}</div>`}

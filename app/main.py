@@ -3,7 +3,7 @@
 import base64,csv,hashlib,hmac,io,json,math,os,re,secrets,struct,threading,time,unicodedata,zipfile
 from html import escape as hesc,unescape as hunesc
 from urllib.error import HTTPError,URLError
-from urllib.parse import parse_qs,quote,urljoin,urlparse
+from urllib.parse import parse_qs,quote,urlencode,urljoin,urlparse
 from urllib.request import Request as UrlRequest,urlopen
 from collections import defaultdict
 from datetime import datetime,timedelta,timezone
@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.5.0"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.6.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -114,9 +114,9 @@ class AffiliateProfile(Base):
 class Onboarding(Base):
  __tablename__="onboarding";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,unique=True,index=True);step=Column(Integer,default=1);done=Column(Text,default="[]");data=Column(Text,default="{}");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class SocialAccount(Base):
- __tablename__="social_accounts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);platform=Column(String(60));handle=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(60),default="não conectado");consent=Column(Integer,default=0);token_expires_at=Column(DateTime(timezone=True));last_error=Column(Text,default="");updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
+ __tablename__="social_accounts";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);platform=Column(String(60));handle=Column(String(160),default="");credentials_enc=Column(Text,default="");status=Column(String(60),default="não conectado");consent=Column(Integer,default=0);token_expires_at=Column(DateTime(timezone=True));last_error=Column(Text,default="");external_id=Column(String(80),default="");account_name=Column(String(200),default="");last_test_at=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Publication(Base):
- __tablename__="publications";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);offer_id=Column(Integer,index=True);channel=Column(String(60));title=Column(String(240),default="");content=Column(Text,default="");media_url=Column(Text,default="");status=Column(String(50),default="rascunho");scheduled_at=Column(DateTime(timezone=True));published_at=Column(DateTime(timezone=True));error=Column(Text,default="");dedupe_key=Column(String(200),unique=True);campaign=Column(String(160),default="");attempts=Column(Integer,default=0);next_retry_at=Column(DateTime(timezone=True));created_at=Column(DateTime(timezone=True),default=now)
+ __tablename__="publications";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);offer_id=Column(Integer,index=True);channel=Column(String(60));title=Column(String(240),default="");content=Column(Text,default="");media_url=Column(Text,default="");status=Column(String(50),default="rascunho");scheduled_at=Column(DateTime(timezone=True));published_at=Column(DateTime(timezone=True));error=Column(Text,default="");dedupe_key=Column(String(200),unique=True);campaign=Column(String(160),default="");attempts=Column(Integer,default=0);next_retry_at=Column(DateTime(timezone=True));external_id=Column(String(120),default="");external_url=Column(Text,default="");created_at=Column(DateTime(timezone=True),default=now)
 class PublicationLog(Base):
  __tablename__="publication_logs";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);publication_id=Column(Integer,index=True);title=Column(String(240),default="");channel=Column(String(60),default="");action=Column(String(80));detail=Column(Text,default="");created_at=Column(DateTime(timezone=True),default=now)
 class Automation(Base):
@@ -3156,6 +3156,24 @@ def rafael(texto):
                 "no Mercado Livre pelo seu link de afiliado. Se algum "
                 "anúncio estiver parado, me mande foto/print pelo clipe "
                 "📎 que eu confiro com você.", "duvida", None)
+    if tem("facebook", "instagram") and tem("automatico", "automatica", "conectar", "postar", "publicar", "token", "pagina"):
+        return ("Facebook + Instagram automático é pela conexão oficial Meta: "
+                "abra Redes sociais e use o cartão azul 📘📸 no topo. "
+                "1) Instagram precisa ser profissional e estar vinculado à "
+                "Página do Facebook no Meta Business Suite. 2) Crie/abra o "
+                "app em developers.facebook.com e gere o token de acesso da "
+                "Página com as permissões pages_manage_posts, "
+                "pages_read_engagement, instagram_basic e "
+                "instagram_content_publish. 3) Cole na Central só o ID da "
+                "Página e o token (nunca aqui no chat; fica cifrado no "
+                "servidor), salve e toque em Testar conexão real. Verde só "
+                "quando a Meta confirma Página e Instagram. Depois disso, "
+                "Divulgar TODOS agenda e a Central posta sozinha no "
+                "horário; o log mostra enviado ou o erro exato. Status do "
+                "WhatsApp a Meta não libera postar por sistema: continua "
+                "manual, sem conexão não-oficial que arrisca banir o número. "
+                "Se travar, mande print pelo clipe 📎 sem mostrar o token.",
+                "duvida", None)
     # vendedor: ajuda pratica de divulgacao, resposta na hora
     if tem("como divulgar", "divulgar", "alcancar", "mais pessoas",
            "redes sociais", "instagram", "whatsapp"):
@@ -3932,8 +3950,8 @@ def _pub_dict(r,logs=None):
  d={"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
- "created_at":r.created_at.isoformat() if r.created_at else None,
- "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),**_pub_estado(r)}
+ "created_at":r.created_at.isoformat() if r.created_at else None,"external_id":getattr(r,"external_id","") or "","external_url":getattr(r,"external_url","") or "",
+  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),**_pub_estado(r)}
  if logs is not None:d["log"]=[_log_dict(x) for x in logs]
  return d
 def _campaign_dict(r):
@@ -4146,6 +4164,130 @@ def favoritar(oid:int,authorization:str|None=Header(None)):
   o=s.query(Offer).filter_by(id=oid,tenant_id=tenant(p)).first()
   if not o:raise HTTPException(404,"Produto não encontrado")
   o.favorite=0 if o.favorite else 1;s.commit();return {"ok":True,"favorite":bool(o.favorite)}
+
+class MetaIn(BaseModel):
+ page_id:str="";page_name:str="";ig_user_id:str="";handle:str="";page_access_token:str="";consent:int=1
+META_GUIA=[
+ "1) No Instagram, deixe a conta como profissional (Comercial/Criador) e vincule à sua Página do Facebook no Meta Business Suite.",
+ "2) Abra developers.facebook.com/apps, crie um app da empresa e adicione Facebook Login/Instagram. Para usar só na sua conta, você entra como administrador/testador do app; para vender a outros clientes, a Meta exige revisão do app (acesso avançado) e verificação da empresa.",
+ "3) Gere o token de acesso da Página (Graph API Explorer ou usuário do sistema nas Configurações da empresa) com pages_manage_posts, pages_read_engagement, instagram_basic e instagram_content_publish. Token de usuário comum não posta na Página.",
+ "4) Cole aqui embaixo o ID da Página e o token da Página. O ID do Instagram é opcional: o teste descobre pelo vínculo com a Página. Nunca mande o token no chat nem em print.",
+ "5) Toque em Salvar credenciais e depois em Testar conexão real. Só fica verde/conectado quando a Meta confirma a Página (e o Instagram vinculado).",
+ "6) Conectado: em Criar divulgação marque Facebook/Instagram e use Divulgar TODOS — a Central agenda e posta sozinha no horário, com log de enviado/erro. Instagram exige foto pública do produto.",
+ "Status do WhatsApp: a Meta não libera nenhum sistema postar no Status automaticamente. Continua manual (1 toque seu); conexão não-oficial por QR arrisca banir o número e não é usada aqui."]
+def _meta_row(s,tid,platform):
+ return s.query(SocialAccount).filter_by(tenant_id=tid,platform=platform).first()
+def _meta_cred(s,tid):
+ for platform in ("Facebook","Instagram"):
+  r=_meta_row(s,tid,platform)
+  if r and r.credentials_enc:
+   try:
+    raw=FERNET.decrypt(r.credentials_enc.encode()).decode();d=json.loads(raw)
+    if isinstance(d,dict) and d.get("page_access_token"):return d
+   except Exception:pass
+ return {}
+def _meta_estado(s,tid):
+ fb=_meta_row(s,tid,"Facebook");ig=_meta_row(s,tid,"Instagram");cred=_meta_cred(s,tid)
+ def d(r):return {"status":(r.status or "não conectado") if r else "não conectado",
+  "external_id":(getattr(r,"external_id","") or "") if r else "",
+  "account_name":(getattr(r,"account_name","") or "") if r else "",
+  "handle":(r.handle or "") if r else "","ultimo_erro":(r.last_error or "") if r else "",
+  "last_test_at":r.last_test_at.isoformat() if r and getattr(r,"last_test_at",None) else None}
+ return {"facebook":d(fb),"instagram":d(ig),"credenciais_salvas":bool(cred.get("page_access_token")),
+ "page_id":cred.get("page_id",""),"ig_user_id":cred.get("ig_user_id",""),
+ "conectado":bool(fb and fb.status=="conectado"),"instagram_conectado":bool(ig and ig.status=="conectado"),
+ "guia":META_GUIA,"permissoes":["pages_manage_posts","pages_read_engagement","instagram_basic","instagram_content_publish"],
+ "links":{"business_suite":"https://business.facebook.com/","apps_meta":"https://developers.facebook.com/apps/",
+ "graph_explorer":"https://developers.facebook.com/tools/explorer/"}}
+def _meta_graph(method,path,token,params=None):
+ ver=os.environ.get("META_GRAPH_VERSION","v21.0");params=dict(params or {});params["access_token"]=token
+ url=f"https://graph.facebook.com/{ver}/{path.lstrip('/')}"
+ if method=="GET":status,data=_http_json(url+"?"+urlencode(params))
+ else:status,data=_http_json(url,"POST",urlencode(params),{"Content-Type":"application/x-www-form-urlencoded"})
+ if status>=400 or (isinstance(data,dict) and data.get("error")):
+  err=(data.get("error") or {}) if isinstance(data,dict) else {}
+  msg=err.get("message") or f"HTTP {status}";code=err.get("code","")
+  raise HTTPException(502,f"A Meta recusou: {msg}"+(f" (código {code})" if code else "")+". Confira token da Página, permissões e vínculo Página/Instagram.")
+ return data if isinstance(data,dict) else {}
+def _meta_testar(s,tid):
+ cred=_meta_cred(s,tid)
+ if not cred.get("page_id") or not cred.get("page_access_token"):
+  raise HTTPException(400,"Cole primeiro o ID da Página e o token de acesso da Página no cartão Facebook + Instagram e salve.")
+ data=_meta_graph("GET",cred["page_id"],cred["page_access_token"],
+  {"fields":"id,name,instagram_business_account{id,username,name}"})
+ if str(data.get("id") or "")!=str(cred["page_id"]):
+  raise HTTPException(502,"A Meta respondeu outra Página. Confira o ID da Página e se o token é dessa Página.")
+ ig_data=data.get("instagram_business_account") or {};ig_id=str(ig_data.get("id") or cred.get("ig_user_id") or "")
+ cred["page_name"]=data.get("name") or cred.get("page_name","")
+ if ig_id:cred["ig_user_id"]=ig_id
+ enc=FERNET.encrypt(json.dumps(cred).encode()).decode()
+ for platform,ext,name,handle,status,erro in [
+  ("Facebook",str(data.get("id")),data.get("name") or "","", "conectado",""),
+  ("Instagram",ig_id,ig_data.get("name") or "",("@"+ig_data["username"]) if ig_data.get("username") else "",
+   "conectado" if ig_id else "aguardando vincular Instagram profissional à Página",
+   "" if ig_id else "A Página respondeu, mas nenhum Instagram profissional vinculado foi encontrado. Vincule no Meta Business Suite e teste de novo.")]:
+  r=_meta_row(s,tid,platform) or SocialAccount(tenant_id=tid,platform=platform)
+  r.credentials_enc=enc;r.external_id=ext;r.account_name=name;r.status=status;r.last_error=erro
+  r.last_test_at=now();r.consent=1
+  if handle:r.handle=handle
+  s.add(r)
+ s.flush();return _meta_estado(s,tid)
+def _meta_caption(r):
+ base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
+ link=f"{base}/ir/{r.offer_id}";texto=(r.content or r.title or "").strip()
+ if link not in texto:texto=(texto+f"\n\n🛒 Comprar oferta: {link}").strip()
+ return texto[:2200]
+def _publicar_meta(s,r):
+ """Publica de verdade via Graph API oficial. Só marca publicada com ID
+ devolvido pela Meta; erro fica registrado sem fingir envio."""
+ cred=_meta_cred(s,r.tenant_id)
+ if not cred.get("page_access_token") or not cred.get("page_id"):
+  raise HTTPException(400,"Facebook/Instagram sem credenciais Meta salvas. Abra Redes sociais e conecte no cartão azul.")
+ token=cred["page_access_token"];caption=_meta_caption(r);media=(r.media_url or "").strip()
+ if r.channel=="Facebook":
+  if media.startswith("http"):
+   data=_meta_graph("POST",f"{cred['page_id']}/photos",token,{"url":media,"caption":caption})
+   ext=str(data.get("post_id") or data.get("id") or "")
+  else:
+   base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
+   data=_meta_graph("POST",f"{cred['page_id']}/feed",token,{"message":caption,"link":f"{base}/ir/{r.offer_id}"})
+   ext=str(data.get("id") or "")
+  if not ext:raise HTTPException(502,"A Meta não devolveu o ID da publicação do Facebook.")
+  r.external_url=f"https://www.facebook.com/{ext}"
+ elif r.channel=="Instagram":
+  ig_id=cred.get("ig_user_id") or ""
+  if not ig_id:raise HTTPException(400,"Instagram ainda não vinculado/testado. Vincule o Instagram profissional à Página e toque em Testar conexão real.")
+  if not media.startswith("http"):
+   raise HTTPException(400,"Instagram exige foto pública do produto para publicar automático. Este anúncio está sem foto.")
+  cont=_meta_graph("POST",f"{ig_id}/media",token,{"image_url":media,"caption":caption})
+  cid=str(cont.get("id") or "")
+  if not cid:raise HTTPException(502,"A Meta não devolveu o contêiner de mídia do Instagram.")
+  for _ in range(6):
+   st=_meta_graph("GET",cid,token,{"fields":"status_code"})
+   code=st.get("status_code") or ""
+   if code=="FINISHED":break
+   if code in ("ERROR","EXPIRED"):raise HTTPException(502,f"O Instagram recusou a foto (status {code}). Confira se a foto é pública e em formato aceito.")
+   time.sleep(2)
+  data=_meta_graph("POST",f"{ig_id}/media_publish",token,{"creation_id":cid})
+  ext=str(data.get("id") or "")
+  if not ext:raise HTTPException(502,"A Meta não devolveu o ID da publicação do Instagram.")
+  try:
+   perma=_meta_graph("GET",ext,token,{"fields":"permalink"});r.external_url=perma.get("permalink") or ""
+  except Exception:r.external_url=""
+ else:raise HTTPException(400,"Publicação automática Meta é só Facebook/Instagram.")
+ r.external_id=ext;r.status="publicada";r.published_at=now();r.error="";r.next_retry_at=None
+ _pub_log(s,r,"publicado automático Meta",f"{r.channel} confirmou a publicação (ID {ext}).")
+ return r
+def _tentar_publicar_meta(s,r):
+ try:_publicar_meta(s,r);return True
+ except Exception as e:
+  detalhe=str(getattr(e,"detail",e))[:900];r.status="erro";r.error=detalhe
+  r.attempts=(r.attempts or 0)+1;r.next_retry_at=now()+timedelta(hours=1)
+  _pub_log(s,r,"erro ao publicar Meta",detalhe)
+  if "Meta recusou" in detalhe:
+   row=_meta_row(s,r.tenant_id,r.channel)
+   if row:row.status="erro na conexão Meta";row.last_error=detalhe;row.last_test_at=now();s.add(row)
+  return False
 @app.get("/api/redes-sociais")
 def redes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -4154,17 +4296,64 @@ def redes_get(authorization:str|None=Header(None)):
   return {"items":[{"platform":x,**SOCIAL_INFO[x],"handle":rows[x].handle if x in rows else "",
   "credenciais_salvas":bool(x in rows and rows[x].credentials_enc),"consent":bool(x in rows and rows[x].consent),
   "status":(rows[x].status or "não conectado") if x in rows else "não conectado",
-  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":(rows[x].last_error or "") if x in rows else ""} for x in SOCIALS]}
+  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":(rows[x].last_error or "") if x in rows else "",
+   "external_id":(getattr(rows[x],"external_id","") or "") if x in rows else "","account_name":(getattr(rows[x],"account_name","") or "") if x in rows else "",
+   "last_test_at":rows[x].last_test_at.isoformat() if x in rows and getattr(rows[x],"last_test_at",None) else None} for x in SOCIALS],
+   "meta":_meta_estado(s,tenant(p))}
 @app.put("/api/redes-sociais")
 def redes_put(b:SocialIn,authorization:str|None=Header(None)):
  p=auth(authorization)
  if b.platform not in SOCIALS:raise HTTPException(400,"Rede social inválida")
+ if b.platform in ("Facebook","Instagram"):raise HTTPException(400,"Facebook/Instagram conectam no cartão azul 📘📸 Meta no topo de Redes sociais (ID da Página + token da Página).")
  with Session() as s:
   r=s.query(SocialAccount).filter_by(tenant_id=tenant(p),platform=b.platform).first() or SocialAccount(tenant_id=tenant(p),platform=b.platform)
   r.handle=b.handle[:160];r.consent=1 if b.consent else 0
   if b.credentials:r.credentials_enc=FERNET.encrypt(b.credentials.encode()).decode()
   r.status="credenciais salvas — aguardando aprovação oficial" if r.credentials_enc else "compartilhamento manual assistido"
   s.add(r);_audit(s,p,"rede social",b.platform);s.commit();return {"ok":True,"status":r.status,"semaforo":"amarelo"}
+@app.put("/api/redes-sociais/meta")
+def meta_put(b:MetaIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  cred=_meta_cred(s,tid)
+  page_id=re.sub(r"\D","",b.page_id or cred.get("page_id",""))
+  if not page_id:raise HTTPException(400,"Informe o ID numérico da Página do Facebook.")
+  token=(b.page_access_token or "").strip() or cred.get("page_access_token","")
+  if not token:raise HTTPException(400,"Cole o token de acesso da Página (só aqui dentro, nunca no chat).")
+  cred.update({"page_id":page_id,"page_name":b.page_name.strip() or cred.get("page_name",""),
+   "ig_user_id":re.sub(r"\D","",b.ig_user_id or cred.get("ig_user_id","")),"page_access_token":token})
+  enc=FERNET.encrypt(json.dumps(cred).encode()).decode()
+  for platform in ("Facebook","Instagram"):
+   r=_meta_row(s,tid,platform) or SocialAccount(tenant_id=tid,platform=platform)
+   r.credentials_enc=enc;r.consent=1 if b.consent else 0
+   if platform=="Facebook":r.external_id=page_id;r.account_name=cred.get("page_name","")
+   if platform=="Instagram" and b.handle.strip():r.handle=b.handle.strip()[:160]
+   if r.status!="conectado":r.status="credenciais salvas — aguardando teste real"
+   r.last_error="";s.add(r)
+  _audit(s,p,"meta credenciais","facebook/instagram");s.commit()
+  return {"ok":True,"status":"credenciais salvas cifradas — aguardando teste real","meta":_meta_estado(s,tid)}
+@app.post("/api/redes-sociais/meta/testar")
+def meta_testar(authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  try:estado=_meta_testar(s,tid)
+  except HTTPException as e:
+   for platform in ("Facebook","Instagram"):
+    r=_meta_row(s,tid,platform)
+    if r:r.status="erro na conexão Meta";r.last_error=str(e.detail)[:900];r.last_test_at=now();s.add(r)
+   s.commit();raise
+  _audit(s,p,"meta testar","facebook/instagram");s.commit()
+  return {"ok":True,"mensagem":("✅ Meta confirmou: Página "+(estado["facebook"]["account_name"] or estado["page_id"])+
+   (" e Instagram "+(estado["instagram"]["handle"] or estado["ig_user_id"])+" conectados. Já pode divulgar automático." if estado["instagram_conectado"] else
+    " conectada. Instagram ainda não apareceu vinculado à Página — vincule no Meta Business Suite e teste de novo.")),"meta":estado}
+@app.post("/api/redes-sociais/meta/desconectar")
+def meta_desconectar(authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  for platform in ("Facebook","Instagram"):
+   r=_meta_row(s,tid,platform)
+   if r:r.credentials_enc="";r.status="não conectado";r.last_error="";s.add(r)
+  _audit(s,p,"meta desconectar","facebook/instagram");s.commit();return {"ok":True,"meta":_meta_estado(s,tid)}
 @app.get("/api/publicacoes")
 def publicacoes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -4188,9 +4377,11 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
    if when.tzinfo is None:when=when.replace(tzinfo=timezone.utc)
   canais=[c for c in dict.fromkeys(b.channels or [b.channel]) if c in SOCIALS]
   if not canais:raise HTTPException(400,"Selecione pelo menos uma plataforma")
-  status=b.status if b.status in ("rascunho","aguardando aprovação") else ("agendada" if when else "aguardando aprovação")
   criadas=[]
   for canal in canais:
+   social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=canal).first()
+   conectado=bool(social and social.status=="conectado")
+   status=b.status if b.status in ("rascunho","aguardando aprovação") else ("agendada" if when and conectado else "aguardando aprovação")
    content=b.content.strip() or _offer_text(o,canal)
    dedupe=hashlib.sha256(f"{tid}|{o.id}|{canal}|{when}|{content}".encode()).hexdigest()
    r=s.query(Publication).filter_by(dedupe_key=dedupe).first()
@@ -4277,7 +4468,14 @@ def publicacao_acao(pid:int,body:dict,authorization:str|None=Header(None)):
  with Session() as s:
   r=s.query(Publication).filter_by(id=pid,tenant_id=tenant(p)).first()
   if not r:raise HTTPException(404,"Publicação não encontrada")
-  if acao=="aprovar":r.status="agendada" if r.scheduled_at and _aware(r.scheduled_at)>now() else "aguardando conexão"
+  if acao in ("aprovar","publicar-agora"):
+   social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
+   if r.channel in ("Facebook","Instagram") and social and social.status=="conectado":
+    if acao=="aprovar" and r.scheduled_at and _aware(r.scheduled_at)>now():r.status="agendada"
+    else:_tentar_publicar_meta(s,r)
+   elif acao=="publicar-agora":
+    raise HTTPException(400,f"{r.channel} ainda não está conectado oficialmente. Conecte/teste em Redes sociais ou compartilhe manualmente.")
+   else:r.status="agendada" if r.scheduled_at and _aware(r.scheduled_at)>now() else "aguardando conexão"
   elif acao=="pausar":r.status="pausada"
   elif acao=="manual":r.status="manual assistida"
   elif acao=="publicada-manualmente":r.status="publicada manualmente";r.published_at=now()
@@ -4576,8 +4774,8 @@ def _diagnostico(s,p):
   else:item(f"Marketplace {m}","vermelho","sem cadastro/credencial oficial ainda")
  for x in SOCIALS:
   r=s.query(SocialAccount).filter_by(tenant_id=tid,platform=x).first()
-  if r and r.status=="conectado":item(f"Rede {x}","verde")
-  elif r and r.credentials_enc:item(f"Rede {x}","amarelo",r.last_error or "aguardando aprovação oficial do app")
+  if r and r.status=="conectado":item(f"Rede {x}","verde","",getattr(r,"last_test_at",None))
+  elif r and r.credentials_enc:item(f"Rede {x}","amarelo",r.last_error or "aguardando aprovação oficial do app",getattr(r,"last_test_at",None))
   else:item(f"Rede {x}","amarelo","sem conexão oficial; compartilhamento manual assistido disponível")
  auto=s.query(Automation).filter_by(tenant_id=tid).first()
  item("Piloto automático","verde" if auto and auto.enabled and not auto.paused else "amarelo",
@@ -5196,9 +5394,12 @@ def _scheduler():
     for oferta_vencida in s.query(Offer).filter(Offer.active==1,Offer.valid_until.isnot(None),Offer.valid_until<=now()).all():
      oferta_vencida.active=0;oferta_vencida.stock_status="expirada/indisponível"
     due=s.query(Publication).filter(Publication.status.in_(["agendada","aguardando conexão"]),Publication.scheduled_at<=now()).all()
+    due+= [r for r in s.query(Publication).filter(Publication.status=="erro",Publication.next_retry_at.isnot(None),Publication.next_retry_at<=now()).all() if (r.attempts or 0)<3]
     for r in due:
      social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
-     if not social or social.status!="conectado":
+     if r.channel in ("Facebook","Instagram") and social and social.status=="conectado":
+      _tentar_publicar_meta(s,r)
+     elif not social or social.status!="conectado":
       r.status="aguardando conexão";r.attempts=(r.attempts or 0)+1;r.next_retry_at=now()+timedelta(hours=1)
       r.error="Fila persistente recuperada após reinício. Conexão oficial ainda não aprovada; use compartilhamento manual assistido."
     s.commit()

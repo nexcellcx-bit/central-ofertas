@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.5.0'
+ assert c.get('/health').json()['versao']=='2.6.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.5.0'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.6.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -637,7 +637,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.5.0'
+ diag=diag.json();assert diag['versao']=='2.6.0'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -648,3 +648,69 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  html=c.get('/').text
  for m in ['erroCard','Promise.allSettled','Diagnóstico real','keys=[\'perfil\',\'categorias\'']:
   assert m in html,m
+
+def test_meta_facebook_instagram_automatico_260():
+ import app.main as main
+ from fastapi import HTTPException
+ assert c.get('/health').json()['versao']=='2.6.0'
+ html=c.get('/').text
+ for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
+           'Publicar automático agora','salvarMeta','testarMeta']:
+  assert m in html,m
+ r=c.post('/api/login',json={'username':'admin','password':'admin123'})
+ assert r.status_code in (200,201),r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ redes=c.get('/api/redes-sociais',headers=h).json()
+ assert redes['meta']['conectado'] is False and len(redes['meta']['guia'])>=6
+ assert 'pages_manage_posts' in redes['meta']['permissoes'] and 'instagram_content_publish' in redes['meta']['permissoes']
+ assert 'whatsapp' in ' '.join(redes['meta']['guia']).lower()
+ # salvar credencial NAO conecta sozinho e token nunca volta
+ d=c.put('/api/redes-sociais/meta',headers=h,json={'page_id':'123456','page_name':'Loja Meta',
+  'handle':'@lojameta','page_access_token':'TOKEN-TESTE-NAO-REAL'})
+ assert d.status_code==200,d.text
+ assert d.json()['meta']['credenciais_salvas'] is True
+ assert d.json()['meta']['conectado'] is False
+ assert 'TOKEN-TESTE-NAO-REAL' not in c.get('/api/redes-sociais',headers=h).text
+ # generico nao sobrescreve Meta
+ assert c.put('/api/redes-sociais',headers=h,json={'platform':'Facebook','credentials':'x'}).status_code==400
+ original=main._meta_graph
+ try:
+  def graph_erro(method,path,token,params=None):
+   raise HTTPException(502,'A Meta recusou: token inválido (código 190).')
+  main._meta_graph=graph_erro
+  assert c.post('/api/redes-sociais/meta/testar',headers=h,json={}).status_code==502
+  assert c.get('/api/redes-sociais',headers=h).json()['meta']['facebook']['status']=='erro na conexão Meta'
+  chamadas=[]
+  def graph_ok(method,path,token,params=None):
+   chamadas.append((method,path,params or {}))
+   assert token=='TOKEN-TESTE-NAO-REAL'
+   if method=='GET' and path=='123456':
+    return {'id':'123456','name':'Loja Meta','instagram_business_account':{'id':'7890','username':'lojameta','name':'Loja Meta'}}
+   if path=='123456/photos':return {'id':'foto1','post_id':'123456_999'}
+   if path=='7890/media':return {'id':'container1'}
+   if method=='GET' and path=='container1':return {'status_code':'FINISHED'}
+   if path=='7890/media_publish':return {'id':'igpost1'}
+   if method=='GET' and path=='igpost1':return {'permalink':'https://www.instagram.com/p/teste/'}
+   raise AssertionError((method,path))
+  main._meta_graph=graph_ok
+  t=c.post('/api/redes-sociais/meta/testar',headers=h,json={})
+  assert t.status_code==200,t.text
+  assert t.json()['meta']['conectado'] is True and t.json()['meta']['instagram_conectado'] is True
+  assert t.json()['meta']['ig_user_id']=='7890'
+  o=c.post('/api/ofertas',headers=h,json={'title':'Panela Meta','marketplace':'Mercado Livre','price':100,
+   'old_price':200,'image_url':'https://example.com/panela.jpg','affiliate_url':'https://meli.la/teste','commission_rate':10})
+  assert o.status_code in (200,201),o.text;oid=o.json()['id']
+  p=c.post('/api/publicacoes',headers=h,json={'offer_id':oid,'channels':['Facebook','Instagram'],'content':'Oferta teste'})
+  assert p.status_code==201,p.text
+  for item in p.json()['items']:
+   a=c.post(f"/api/publicacoes/{item['id']}/acao",headers=h,json={'acao':'publicar-agora'})
+   assert a.status_code==200,a.text
+   assert a.json()['status']=='publicada' and a.json()['foi'] is True and a.json()['external_id']
+   assert any('publicado automático Meta' in x['action'] for x in a.json()['log'])
+  paths=[x[1] for x in chamadas]
+  assert '123456/photos' in paths and '7890/media' in paths and '7890/media_publish' in paths
+  # chat ensina conexao e limite do status
+  chat=c.post('/api/minha-ideia',headers=h,json={'texto':'Como conectar Facebook e Instagram para postar automático?'})
+  assert 'Redes sociais' in chat.json()['resposta'] and 'WhatsApp' in chat.json()['resposta']
+ finally:
+  main._meta_graph=original
