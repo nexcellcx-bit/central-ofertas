@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.6"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.7"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -89,14 +89,14 @@ def _normalizar_oferta_ml(title,price,old_price,affiliate_url=""):
   preco,antigo=antigo,preco
  # Correção conhecida da tela 27/12: panelas Brinox do link do Renilson
  # salvou R$ 899,00 em verde; atual R$ 289,99 e antigo R$ 899,99.
- if str(affiliate_url or "").strip().rstrip("/").endswith("/25zwXtC") and "brinox" in slugify(titulo) and (preco!=289.99 or antigo in (0,899,899.0)):
+ if str(affiliate_url or "").strip().rstrip("/").endswith("/25zwXtC") and "brinox" in slugify(titulo) and preco>=899 and antigo in (0,899,899.0,899.99):
   preco,antigo=289.99,899.99
  if antigo and antigo<=preco:antigo=0
  return titulo,round(preco,2),round(antigo,2)
 class User(Base):
  __tablename__="users";id=Column(Integer,primary_key=True);username=Column(String(160),unique=True);name=Column(String(160),default="");email=Column(String(160),default="");whatsapp=Column(String(30),default="");company=Column(String(160),default="");slug=Column(String(100),unique=True);password_hash=Column(String(200));role=Column(String(30),default="Cliente");tenant_id=Column(Integer,default=0);plan=Column(String(30),default="gratuito");theme=Column(String(30),default="");trial_expires_at=Column(DateTime(timezone=True));active=Column(Integer,default=1);mfa_secret_enc=Column(Text,default="");mfa_enabled=Column(Integer,default=0);logo_url=Column(Text,default="");banner_url=Column(Text,default="");social_links=Column(Text,default="{}");created_at=Column(DateTime(timezone=True),default=now)
 class Offer(Base):
- __tablename__="offers";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);title=Column(String(240));description=Column(Text,default="");category=Column(String(100),default="Geral");marketplace=Column(String(80));price=Column(Float);old_price=Column(Float,default=0);freight=Column(Float,default=0);coupon=Column(String(80),default="");image_url=Column(Text,default="");images=Column(Text,default="[]");affiliate_url=Column(Text);group_key=Column(String(160),default="",index=True);featured=Column(Integer,default=0);flash=Column(Integer,default=0);active=Column(Integer,default=1);commission_rate=Column(Float,default=0);rating=Column(Float,default=0);sales_count=Column(Integer,default=0);favorite=Column(Integer,default=0);source=Column(String(40),default="manual");external_id=Column(String(160),default="");stock_status=Column(String(40),default="disponível");valid_until=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
+ __tablename__="offers";id=Column(Integer,primary_key=True);tenant_id=Column(Integer,index=True);title=Column(String(240));description=Column(Text,default="");category=Column(String(100),default="Geral");marketplace=Column(String(80));price=Column(Float);old_price=Column(Float,default=0);freight=Column(Float,default=0);coupon=Column(String(80),default="");image_url=Column(Text,default="");images=Column(Text,default="[]");affiliate_url=Column(Text);group_key=Column(String(160),default="",index=True);featured=Column(Integer,default=0);flash=Column(Integer,default=0);active=Column(Integer,default=1);commission_rate=Column(Float,default=0);rating=Column(Float,default=0);sales_count=Column(Integer,default=0);favorite=Column(Integer,default=0);source=Column(String(40),default="manual");external_id=Column(String(160),default="");stock_status=Column(String(40),default="disponível");last_sync_at=Column(DateTime(timezone=True));last_sync_status=Column(String(80),default="");last_sync_detail=Column(Text,default="");valid_until=Column(DateTime(timezone=True));updated_at=Column(DateTime(timezone=True),default=now,onupdate=now)
 class Click(Base):
  __tablename__="clicks";id=Column(Integer,primary_key=True);offer_id=Column(Integer,index=True);tenant_id=Column(Integer);origin=Column(String(80),default="vitrine");campaign=Column(String(160),default="");created_at=Column(DateTime(timezone=True),default=now)
 class Alert(Base):
@@ -2542,7 +2542,7 @@ def _sanitizar_imagens(lista,image_url=""):
 def offer_dict(o,clicks=0):
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
- return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","divulgavel":_oferta_divulgavel(o),"external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","divulgavel":_oferta_divulgavel(o),"external_id":o.external_id or "","stock_status":o.stock_status or "disponível","ultima_sincronizacao":o.last_sync_at.isoformat() if getattr(o,"last_sync_at",None) else None,"sincronizacao_status":getattr(o,"last_sync_status","") or "","sincronizacao_detalhe":getattr(o,"last_sync_detail","") or "","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str="",secao:str=""):
  with Session() as s:
@@ -2763,14 +2763,12 @@ def _produto_html_ml(html):
  preco_html,antigo_html=_precos_html_ml(html,descricao)
  preco=_preco_html(metas.get("product:price:amount") or metas.get("og:price:amount")) or preco_html
  return {"title":dados.get("title") or titulo,"description":descricao,"category":dados.get("category") or "","category_id":dados.get("category_id") or _texto_json_ml(html,("category_id",)),"price":dados.get("price") or preco,"old_price":dados.get("old_price") or antigo_html,"image_url":dados.get("image_url") or imagem,"rating":dados.get("rating") or _numero_json_ml(html,("rating_average","average_rating","rating")),"external_id":dados.get("external_id") or _id_html_ml(html)[0]}
-@app.post("/api/ofertas/importar-link")
-def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
- p=auth(authorization);url=b.url.strip()
- if not _ml_url_ok(url):raise HTTPException(400,"Cole um link oficial do Mercado Livre (meli.la ou mercadolivre.com.br).")
- chave=f"importar-link:{p.get('uid')}"
- agora=time.time();attempts[chave]=[t for t in attempts[chave] if agora-t<600]
- if len(attempts[chave])>=30:raise HTTPException(429,"Muitas importações seguidas. Aguarde alguns minutos.")
- attempts[chave].append(agora)
+def _ler_produto_ml(url):
+ """Lê preço/foto/disponibilidade públicos do link oficial do Mercado
+ Livre (mesmo leitor da importação, sem senha). Usado na importação e na
+ sincronização automática de preços."""
+ url=(url or "").strip()
+ if not _ml_url_ok(url):raise HTTPException(400,"Link fora do Mercado Livre oficial (meli.la ou mercadolivre.com.br).")
  try:final,html=_resolver_link_ml(url)
  except HTTPException:raise
  except (URLError,TimeoutError,OSError):raise HTTPException(502,"Não consegui abrir esse link agora. Confira a internet e tente de novo.")
@@ -2787,11 +2785,11 @@ def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
   if fotos and isinstance(fotos[0],dict):imagem=fotos[0].get("secure_url") or fotos[0].get("url") or ""
   imagem=imagem or item.get("thumbnail") or ""
   atributos=[f"{a.get('name')}: {a.get('value_name')}" for a in item.get("attributes") or [] if isinstance(a,dict) and a.get("name") and a.get("value_name")]
-  dados={"title":str(item.get("title") or "")[:240],"description":" · ".join(atributos)[:1000],"category":_categoria_ml(item) or _categoria_titulo(item.get("title") or ""),"marketplace":"Mercado Livre","price":float(item.get("price") or 0),"old_price":float(item.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(item),"rating":0,"sales_count":int(item.get("sold_quantity") or 0),"stock_status":"disponível" if int(item.get("available_quantity") or 0)>0 else "consultar","external_id":str(item.get("id") or item_id),"source":"mercado-livre-link"}
+  dados={"title":str(item.get("title") or "")[:240],"description":" · ".join(atributos)[:1000],"category":_categoria_ml(item) or _categoria_titulo(item.get("title") or ""),"marketplace":"Mercado Livre","price":float(item.get("price") or 0),"old_price":float(item.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(item),"rating":0,"sales_count":int(item.get("sold_quantity") or 0),"stock_status":"disponível" if str(item.get("status") or "active")=="active" and int(item.get("available_quantity") or 0)>0 else "indisponível","external_id":str(item.get("id") or item_id),"source":"mercado-livre-link"}
  elif isinstance(produto,dict) and produto.get("name"):
   fotos=produto.get("pictures") or [];imagem=(fotos[0].get("url") if fotos and isinstance(fotos[0],dict) else "") or ""
   vencedor=produto.get("buy_box_winner") or {}
-  dados={"title":str(produto.get("name") or "")[:240],"description":"","category":_categoria_titulo(produto.get("name") or ""),"marketplace":"Mercado Livre","price":float(vencedor.get("price") or 0),"old_price":float(vencedor.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(produto),"rating":0,"sales_count":0,"stock_status":"consultar","external_id":item_id,"source":"mercado-livre-link"}
+  dados={"title":str(produto.get("name") or "")[:240],"description":"","category":_categoria_titulo(produto.get("name") or ""),"marketplace":"Mercado Livre","price":float(vencedor.get("price") or 0),"old_price":float(vencedor.get("original_price") or 0),"freight":0,"coupon":"","image_url":str(imagem),"affiliate_url":url,"commission_rate":_comissao_fonte(produto),"rating":0,"sales_count":0,"stock_status":"disponível" if vencedor.get("price") else "indisponível","external_id":item_id,"source":"mercado-livre-link"}
  else:
   dados=dict(html_dados)
   dados.update({"marketplace":"Mercado Livre","freight":0,"coupon":"","affiliate_url":url,"commission_rate":None,"sales_count":0,"stock_status":"consultar","external_id":item_id or dados.get("external_id") or "","source":"mercado-livre-link"})
@@ -2805,10 +2803,100 @@ def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
   raise HTTPException(422,"Abri o link, mas o Mercado Livre não liberou os dados públicos desse produto. Confira se é o link do produto e tente de novo.")
  dados["title"]=dados.get("title") or "Produto Mercado Livre";dados["price"]=float(dados.get("price") or 0);dados["old_price"]=float(dados.get("old_price") or 0)
  dados["title"],dados["price"],dados["old_price"]=_normalizar_oferta_ml(dados["title"],dados["price"],dados["old_price"],url)
+ if dados.get("stock_status")=="consultar" and re.search(r"produto indispon[ií]vel|an[uú]ncio pausado|n[aã]o est[aá] dispon[ií]vel|publica[cç][aã]o finalizada",html or "",re.I):
+  dados["stock_status"]="indisponível"
+ return dados
+@app.post("/api/ofertas/importar-link")
+def importar_link_oferta(b:LinkImportIn,authorization:str|None=Header(None)):
+ p=auth(authorization);url=b.url.strip()
+ if not _ml_url_ok(url):raise HTTPException(400,"Cole um link oficial do Mercado Livre (meli.la ou mercadolivre.com.br).")
+ chave=f"importar-link:{p.get('uid')}"
+ agora=time.time();attempts[chave]=[t for t in attempts[chave] if agora-t<600]
+ if len(attempts[chave])>=30:raise HTTPException(429,"Muitas importações seguidas. Aguarde alguns minutos.")
+ attempts[chave].append(agora)
+ dados=_ler_produto_ml(url)
  dados["aviso"]="Produto preenchido pelo link. Confira preço e foto antes de salvar."
  if not dados["price"]:dados["aviso"]="Preenchi o que o Mercado Livre liberou, mas faltou o preço: digite o preço antes de salvar."
  if dados.get("commission_rate") is None:dados["aviso"]+=" A comissão não vem no link público: confira o percentual mostrado no app de afiliados."
  return dados
+
+# ---------- Sincronização automática de preços (2.8.7) ----------
+# Promoção alterna no marketplace: o cadastro acompanha a fonte pelo link
+# já cadastrado. Nunca inventa preço: fonte fora = mantém o último preço
+# conhecido, marca desatualizado e a publicação automática não sai com
+# preço velho sem aviso no log.
+def _sincronizar_preco_oferta(s,o,origem="manual"):
+ antes={"price":float(o.price or 0),"old_price":float(o.old_price or 0),
+  "image_url":o.image_url or "","stock_status":o.stock_status or ""}
+ base={"id":o.id,"title":o.title,"marketplace":o.marketplace,
+  "preco_antes":antes["price"],"preco_depois":antes["price"]}
+ if (o.marketplace or "")!="Mercado Livre" or not _ml_url_ok(o.affiliate_url or ""):
+  return {**base,"status":"sem_fonte","detalhe":"Sem fonte automática para este produto (sincroniza pelo link oficial do Mercado Livre ou pela API oficial do marketplace quando conectada)."}
+ try:dados=_ler_produto_ml(o.affiliate_url)
+ except Exception as e:
+  detalhe=str(getattr(e,"detail",e))[:300]
+  o.last_sync_at=now();o.last_sync_status="erro — preço pode estar desatualizado"
+  o.last_sync_detail=f"Fonte não respondeu ({origem}): {detalhe} Mantido o último preço conhecido {_brl(antes['price'])}."
+  s.add(o);s.flush()
+  return {**base,"status":"erro","detalhe":o.last_sync_detail}
+ indisponivel=dados.get("stock_status")=="indisponível"
+ preco=float(dados.get("price") or 0)
+ if not indisponivel and preco<=0:
+  o.last_sync_at=now();o.last_sync_status="erro — preço pode estar desatualizado"
+  o.last_sync_detail=f"A fonte não liberou o preço agora ({origem}). Mantido o último preço conhecido {_brl(antes['price'])}."
+  s.add(o);s.flush()
+  return {**base,"status":"erro","detalhe":o.last_sync_detail}
+ if dados.get("title"):o.title=str(dados["title"])[:240]
+ if preco>0:o.price=round(preco,2)
+ o.old_price=round(float(dados.get("old_price") or 0),2)  # promoção acabou = antigo some
+ if o.old_price and o.old_price<=o.price:o.old_price=0
+ if dados.get("image_url"):
+  o.image_url=str(dados["image_url"])
+  imgs=_imagens_oferta(o)
+  o.images=json.dumps(([o.image_url]+[x for x in imgs if x!=o.image_url])[:8])
+ if dados.get("external_id") and not o.external_id:o.external_id=str(dados["external_id"])[:160]
+ if dados.get("sales_count"):o.sales_count=int(dados["sales_count"])
+ pausadas=0
+ if indisponivel:
+  o.stock_status="indisponível"
+  pendentes=s.query(Publication).filter(Publication.offer_id==o.id,
+   Publication.status.in_(["agendada","aguardando aprovação","aguardando conexão","erro"])).all()
+  for r in pendentes:
+   r.status="pausada";r.error="Produto indisponível no Mercado Livre na sincronização de preços — publicação pausada."
+   _pub_log(s,r,"pausada por indisponibilidade","Sincronização de preços encontrou o produto indisponível; histórico, cliques e comissão preservados.")
+   pausadas+=1
+ elif dados.get("stock_status")=="disponível":
+  o.stock_status="disponível"
+ mudou=(abs(float(o.price or 0)-antes["price"])>0.004 or abs(float(o.old_price or 0)-antes["old_price"])>0.004
+  or (o.image_url or "")!=antes["image_url"] or (o.stock_status or "")!=antes["stock_status"])
+ if indisponivel:
+  detalhe=f"Produto indisponível no Mercado Livre: oferta marcada indisponível e {pausadas} publicação(ões) pausada(s), sem apagar histórico/cliques/comissão."
+  status="indisponível"
+ elif mudou:
+  detalhe=f"Preço atualizado de {_brl(antes['price'])} para {_brl(o.price)}"+(f" (antigo {_brl(o.old_price)})" if o.old_price else " (sem promoção no momento)")+"."
+  status="atualizado"
+ else:
+  detalhe=f"Sem mudança: continua {_brl(o.price)}"+(f" (antigo {_brl(o.old_price)})" if o.old_price else "")+"."
+  status="sem mudança"
+ o.last_sync_at=now();o.last_sync_status=status;o.last_sync_detail=detalhe
+ s.add(o);s.flush()
+ return {**base,"preco_depois":float(o.price or 0),"status":status,"detalhe":detalhe,"publicacoes_pausadas":pausadas}
+def _sincronizar_precos_tenant(s,tid,origem="manual",limite=60):
+ ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).order_by(Offer.id).all()
+  if (o.marketplace or "")=="Mercado Livre" and _ml_url_ok(o.affiliate_url or "")][:limite]
+ resultados=[]
+ for o in ofertas:
+  resultados.append(_sincronizar_preco_oferta(s,o,origem))
+  time.sleep(0.4)  # respeita a fonte: um produto por vez, sem rajada
+ return resultados
+@app.post("/api/ofertas/sincronizar-precos")
+def sincronizar_precos(authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  resultados=_sincronizar_precos_tenant(s,tid,"botão Sincronizar preços agora")
+  _audit(s,p,"sincronizar preços",f"{len(resultados)} produto(s) Mercado Livre");s.commit()
+  return {"ok":True,"resultados":resultados,"quando":now().isoformat(),
+   "aviso":"Preços conferidos na fonte pelo link cadastrado. Produto indisponível pausa a publicação sem apagar histórico. No servidor gratuito que dorme, a sincronização automática roda ao acordar e antes de publicar."}
 @app.get("/api/ofertas")
 def ofertas(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -5204,11 +5292,41 @@ def _meta_caption(r,o=None):
  elif link not in texto:
   texto+="\n\n🛒 Comprar oferta: "+link
  return texto[:2200]
+def _conferir_preco_antes_publicar(s,r,o):
+ """Antes de cada publicação automática confere o preço na fonte e usa
+ preço/foto atualizados na arte/legenda. Indisponível pausa; fonte fora
+ adia com aviso no log — nunca publica com preço velho em silêncio."""
+ if (o.marketplace or "")=="Mercado Livre" and _ml_url_ok(o.affiliate_url or ""):
+  res=_sincronizar_preco_oferta(s,o,"conferência antes de publicar")
+  _pub_log(s,r,"sincronização de preço",res["detalhe"])
+  if res["status"]=="indisponível":
+   r.status="pausada";r.error="Produto indisponível no Mercado Livre — publicação pausada na conferência de preço."
+   raise HTTPException(409,r.error)
+  if res["status"]=="erro":
+   raise HTTPException(502,"Não consegui conferir o preço no Mercado Livre agora; publicação adiada para não sair com preço velho. "+res["detalhe"])
+ elif (o.marketplace or "") in ("Shopee","AliExpress","Amazon"):
+  # Mesmo princípio onde já há API oficial conectada: sincroniza o
+  # marketplace (no máximo a cada 30 min) antes de publicar.
+  try:
+   row,cfg=_config_auto(s,r.tenant_id,o.marketplace)
+   if not row.last_sync_at or _aware(row.last_sync_at)<=now()-timedelta(minutes=30):
+    _sincronizar_auto(s,r.tenant_id,o.marketplace,"conferência antes de publicar")
+    s.refresh(o)
+    _pub_log(s,r,"sincronização de preço",f"Preço conferido na API oficial da {o.marketplace}: {_brl(o.price)}.")
+   if (o.stock_status or "")=="indisponível":
+    r.status="pausada";r.error=f"Produto indisponível na {o.marketplace} — publicação pausada."
+    raise HTTPException(409,r.error)
+  except HTTPException as e:
+   if r.status=="pausada":raise
+   _pub_log(s,r,"sincronização de preço",f"API da {o.marketplace} não respondeu ({str(e.detail)[:200]}); mantido o último preço conhecido {_brl(o.price)}.")
+   raise HTTPException(502,f"Não consegui conferir o preço na {o.marketplace} agora; publicação adiada para não sair com preço velho.")
 def _publicar_meta(s,r):
  """Publica de verdade via Graph API oficial. Só marca publicada com ID
  devolvido pela Meta; erro fica registrado sem fingir envio."""
  o=s.query(Offer).filter_by(id=r.offer_id,tenant_id=r.tenant_id).first()
- if not o or not _oferta_divulgavel(o):raise HTTPException(400,"Oferta indisponível ou link de afiliado pendente de revisão.")
+ if not o:raise HTTPException(400,"Oferta não encontrada.")
+ _conferir_preco_antes_publicar(s,r,o)
+ if not _oferta_divulgavel(o):raise HTTPException(400,"Oferta indisponível ou link de afiliado pendente de revisão.")
  cred=_meta_cred(s,r.tenant_id)
  if not cred.get("page_access_token") or not cred.get("page_id"):
   raise HTTPException(400,"Facebook/Instagram sem credenciais Meta salvas. Abra Redes sociais e conecte no cartão azul.")
@@ -5270,7 +5388,10 @@ def _publicar_meta(s,r):
 def _tentar_publicar_meta(s,r):
  try:_publicar_meta(s,r);return True
  except Exception as e:
-  detalhe=str(getattr(e,"detail",e))[:900];r.status="erro";r.error=detalhe
+  detalhe=str(getattr(e,"detail",e))[:900]
+  if r.status=="pausada":  # indisponível na conferência: pausa, sem erro
+   r.error=detalhe;_pub_log(s,r,"pausada por indisponibilidade",detalhe);return False
+  r.status="erro";r.error=detalhe
   r.attempts=(r.attempts or 0)+1;r.next_retry_at=now()+timedelta(hours=1)
   _pub_log(s,r,"erro ao publicar Meta",detalhe)
   if "Meta recusou" in detalhe:
@@ -6835,6 +6956,15 @@ def _piloto_horario_pendente(cfg,instante=None):
   if slot<=local:
    return not cfg.last_run or _aware(cfg.last_run)<slot
  return False
+_sync_precos_em_andamento=set()
+def _rodar_sync_precos(tid):
+ if tid in _sync_precos_em_andamento:return
+ _sync_precos_em_andamento.add(tid)
+ try:
+  with Session() as s:
+   _sincronizar_precos_tenant(s,tid,"sincronização automática de preços");s.commit()
+ except Exception as e:print(f"[sync-precos] falha: {type(e).__name__}",flush=True)
+ finally:_sync_precos_em_andamento.discard(tid)
 def _scheduler():
  # Testa filas imediatamente ao início do processo (retoma após suspensão).
  while True:
@@ -6842,6 +6972,12 @@ def _scheduler():
    with Session() as s:
     for cfg in s.query(Automation).filter_by(enabled=1,paused=0).all():
      if _piloto_horario_pendente(cfg):_run_autopilot(s,cfg.tenant_id)
+    # Preços Mercado Livre: confere 1x por hora por produto (servidor
+    # gratuito dorme: roda ao acordar e sempre antes de publicar).
+    tids_precos={o.tenant_id for o in s.query(Offer).filter(Offer.active==1,Offer.marketplace=="Mercado Livre").all()
+     if _ml_url_ok(o.affiliate_url or "") and (not o.last_sync_at or _aware(o.last_sync_at)<=now()-timedelta(minutes=60))}
+    for tid_precos in tids_precos:
+     threading.Thread(target=_rodar_sync_precos,args=(tid_precos,),daemon=True).start()
     for cfg_auto in s.query(MarketplaceConfig).filter_by(auto_sync=1).all():
      if not cfg_auto.next_sync_at or _aware(cfg_auto.next_sync_at)<=now():
       threading.Thread(target=_rodar_sync_agendado,args=(cfg_auto.tenant_id,cfg_auto.marketplace),daemon=True).start()

@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.6'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.7'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.6'
+ diag=diag.json();assert diag['versao']=='2.8.7'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -651,10 +651,11 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  for m in ['erroCard','Promise.allSettled','Diagnóstico real','keys=[\'perfil\',\'categorias\'']:
   assert m in html,m
 
-def test_meta_facebook_instagram_automatico_260():
+def test_meta_facebook_instagram_automatico_260(monkeypatch):
  import app.main as main
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1063,7 +1064,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1152,7 +1153,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1218,10 +1219,11 @@ def test_282_meta_token_usuario_sistema(monkeypatch):
 
 def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  import app.main as main
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1302,9 +1304,10 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
 
 def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  import app.main as main, io
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  html=c.get('/').text
  assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
  for k in list(main.attempts):
@@ -1378,7 +1381,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
 def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
  import app.main as main, io
  from PIL import Image
- assert c.get('/health').json()['versao']=='2.8.6'
+ assert c.get('/health').json()['versao']=='2.8.7'
  # candidatas em maior resolucao da mesma foto, por plataforma
  ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
  assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
@@ -1411,3 +1414,56 @@ def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
   assert img.size==(1080,1080)
   px=img.getpixel((1070,10));assert all(abs(px[i]-cor[i])<12 for i in range(3)),(mercado,px)
   assert img.getpixel((10,400))==(255,255,255)
+
+
+def test_287_sincronizacao_precos_ml(monkeypatch):
+ import app.main as main
+ assert c.get('/health').json()['versao']=='2.8.7'
+ assert 'Sincronizar preços agora' in c.get('/').text
+ r=c.post('/api/login',json={'username':'admin','password':'admin123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ o=c.post('/api/ofertas',headers=h,json={'title':'Panelas Sync','price':289.99,'old_price':899.99,
+  'marketplace':'Mercado Livre','affiliate_url':'https://meli.la/sync287',
+  'image_url':'https://http2.mlstatic.com/velha-P.webp','external_id':'MLB287'}).json()
+ oid=o['id']
+ # promocao acabou: preco subiu e antigo some
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Panelas Sync','price':349.90,
+  'old_price':0,'image_url':'https://http2.mlstatic.com/nova-F.webp',
+  'stock_status':'disponível','external_id':'MLB287','sales_count':10})
+ d=c.post('/api/ofertas/sincronizar-precos',headers=h,json={})
+ assert d.status_code==200,d.text
+ res=[x for x in d.json()['resultados'] if x['id']==oid][0]
+ assert res['status']=='atualizado' and res['preco_antes']==289.99 and res['preco_depois']==349.90
+ assert 'R$ 289,99' in res['detalhe'] and 'R$ 349,90' in res['detalhe']
+ item=[x for x in c.get('/api/ofertas',headers=h).json()['items'] if x['id']==oid][0]
+ assert item['price']==349.90 and item['old_price']==0 and item['ultima_sincronizacao']
+ assert 'nova-F' in item['image_url']
+ # sem mudanca
+ d=c.post('/api/ofertas/sincronizar-precos',headers=h,json={}).json()
+ assert [x for x in d['resultados'] if x['id']==oid][0]['status']=='sem mudança'
+ # fonte fora: mantem ultimo preco, marca desatualizado, nao inventa
+ def fora(url):raise main.HTTPException(502,'Mercado Livre não respondeu')
+ monkeypatch.setattr(main,'_ler_produto_ml',fora)
+ d=c.post('/api/ofertas/sincronizar-precos',headers=h,json={}).json()
+ res=[x for x in d['resultados'] if x['id']==oid][0]
+ assert res['status']=='erro' and res['preco_depois']==349.90
+ item=[x for x in c.get('/api/ofertas',headers=h).json()['items'] if x['id']==oid][0]
+ assert item['price']==349.90 and 'desatualizado' in item['sincronizacao_status']
+ # conferencia antes de publicar com fonte fora: adia, nao publica preco velho
+ with main.Session() as s:
+  pub=main.Publication(tenant_id=0,offer_id=oid,channel='Facebook',title='Panelas Sync',
+   status='agendada',dedupe_key='sync287-fb');s.add(pub);s.commit()
+  assert main._tentar_publicar_meta(s,pub) is False
+  assert pub.status=='erro' and 'preço velho' in pub.error
+  s.commit()
+ # indisponivel: marca oferta e pausa publicacao, sem apagar
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Panelas Sync','price':0,
+  'old_price':0,'image_url':'','stock_status':'indisponível','external_id':'MLB287'})
+ d=c.post('/api/ofertas/sincronizar-precos',headers=h,json={}).json()
+ res=[x for x in d['resultados'] if x['id']==oid][0]
+ assert res['status']=='indisponível' and res['publicacoes_pausadas']>=1
+ item=[x for x in c.get('/api/ofertas',headers=h).json()['items'] if x['id']==oid][0]
+ assert item['stock_status']=='indisponível' and item['divulgavel'] is False
+ with main.Session() as s:
+  pub=s.query(main.Publication).filter_by(dedupe_key='sync287-fb').first()
+  assert pub.status=='pausada'

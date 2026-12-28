@@ -315,9 +315,14 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <label><input type="checkbox" id="o_featured" style="width:auto"> ⭐ Destaque</label>
   <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
   <button onclick="addOffer()" style="margin-top:10px">💾 Salvar na vitrine</button></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">⟳ Preços sincronizados com a plataforma</h3>
+  <p><small>Os produtos do Mercado Livre são conferidos pelo link cadastrado <b>1 vez por hora</b> e <b>antes de cada publicação automática</b>: preço, preço antigo, foto e disponibilidade atualizam sozinhos. Se a promoção acabar, o preço novo entra; se o produto ficar indisponível, a publicação pausa sem apagar histórico. No servidor gratuito que dorme, a conferência roda ao acordar.</small></p>
+  <button type="button" id="btn_sync_precos" onclick="sincronizarPrecos()" style="width:100%;font-size:17px;padding:14px">⟳ Sincronizar preços agora</button>
+  <div id="sync_precos_resultado" aria-live="polite" style="margin-top:10px"></div></div>
  <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>${o.divulgavel===false?'<p style="color:#b91c1c">Revisar link de afiliado ou disponibilidade</p>':''}
    <h3>${esc(o.title)}</h3>${o.old_price?`<div class="old">${brl(o.old_price)}</div>`:''}<div class="price">${brl(o.price)}</div>
    <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
+   ${o.ultima_sincronizacao?`<p><small>⟳ Última sincronização: ${new Date(o.ultima_sincronizacao).toLocaleString('pt-BR')} — ${esc(o.sincronizacao_detalhe||o.sincronizacao_status||'')}</small></p>`:'<p><small>⟳ Ainda não sincronizado nesta versão.</small></p>'}
    <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
    <button class="sec sm" onclick="downloadAuth('/api/ia/arte/${o.id}.svg','ideia-shop-oferta-${o.id}.svg')">🎨 Arte IA</button>
    <button class="sec sm" onclick="delOffer(${o.id})">🗑️ Excluir</button></article>`).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}</div>`}
@@ -351,6 +356,11 @@ async function addOffer(){
  affiliate_url:$('o_link').value.trim(),group_key:$('o_group').value.trim(),
  featured:$('o_featured').checked?1:0,flash:$('o_flash').checked?1:0,commission_rate:dinheiro($('o_commission').value),rating:dinheiro($('o_rating').value),stock_status:$('o_stock').value,external_id:$('o_external').value.trim(),source:(ofertaImportada&&ofertaImportada.affiliate_url===$('o_link').value.trim())?'mercado-livre-link':'manual'})});
  toast(salva.duplicada?'Esse produto já estava na vitrine: atualizei sem duplicar ✅':'Oferta salva na vitrine ✅');ofertaImportada=null;ultimoLinkImportado='';vOfertas()}catch(e){toast(e.message)}}
+async function sincronizarPrecos(){const btn=$('btn_sync_precos'),box=$('sync_precos_resultado');btn.disabled=true;btn.textContent='⟳ Conferindo preços na plataforma...';
+ try{const d=await api('/api/ofertas/sincronizar-precos',{method:'POST',body:'{}'});
+  box.innerHTML=(d.resultados.length?d.resultados.map(r=>`<p style="margin:6px 0">${r.status==='atualizado'?'✅':r.status==='sem mudança'?'✔️':r.status==='indisponível'?'⏸️':'⚠️'} <b>${esc(r.title)}</b><br><small>${esc(r.detalhe)}</small></p>`).join(''):'<p>Nenhum produto do Mercado Livre com link oficial para sincronizar.</p>')+`<p><small>${esc(d.aviso||'')}</small></p>`;
+  toast('Preços sincronizados ✅');setTimeout(vOfertas,4000);
+ }catch(e){box.innerHTML='<p style="color:#b91c1c">⚠️ '+esc(e.message)+'</p>'}finally{btn.disabled=false;btn.textContent='⟳ Sincronizar preços agora'}}
 async function delOffer(id){if(!confirm('Excluir esta oferta da vitrine?'))return;
  try{await api('/api/ofertas/'+id,{method:'DELETE'});toast('Oferta excluída.');vOfertas()}catch(e){toast(e.message)}}
 async function vVitrine(){$('view').innerHTML=`<div class="card"><div class="bar">
