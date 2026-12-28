@@ -254,13 +254,35 @@ def _migrar_colunas():
    except Exception: pass
  return adicionadas
 MIGRACAO_250=_migrar_colunas()
-with Session() as s:
- admin=s.query(User).filter_by(username="admin").first()
- senha_admin=os.environ.get("ADMIN_PASSWORD","")
- if not admin and (not PRODUCAO or _senha_admin_forte(senha_admin)):
-  s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(senha_admin or "admin123"),role="Administrador",tenant_id=0))
- elif admin and PRODUCAO and cp("admin123",admin.password_hash) and _senha_admin_forte(senha_admin):
+def _configurar_admin(s, senha_admin, reset_id="", producao=PRODUCAO):
+ # Redefinição exclusivamente pelo ambiente privado do servidor, uma vez por ID.
+ # Não redefine a senha a cada deploy e não altera MFA, papel, conta ou produtos.
+ admin=s.query(User).filter_by(username="admin").with_for_update().first()
+ if admin and (admin.role!="Administrador" or (admin.tenant_id or 0)!=0):
+  print("[admin] conta existente incompatível; nenhuma alteração realizada.",flush=True)
+  return
+ if reset_id and producao:
+  if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}",reset_id) or not _senha_admin_forte(senha_admin):
+   print("[admin] redefinição não aplicada: confira ADMIN_PASSWORD e ADMIN_PASSWORD_RESET_ID.",flush=True)
+   return
+  chave="admin_reset_"+hashlib.sha256(reset_id.encode()).hexdigest()
+  if s.query(Setting).filter_by(key=chave).first():return
+  if not admin or not admin.active:
+   print("[admin] redefinição não aplicada: administrador inexistente ou bloqueado.",flush=True)
+   return
   admin.password_hash=hp(senha_admin)
+  s.query(PasswordReset).filter_by(user_id=admin.id,used_at=None).update({"used_at":now()},synchronize_session=False)
+  s.add(Setting(key=chave,value="aplicado"))
+  s.add(AuditLog(tenant_id=0,username="admin",action="redefinição administrativa via servidor",detail=""))
+  print("[admin] redefinição administrativa aplicada; remova as variáveis temporárias.",flush=True)
+  return
+ if not admin and (not producao or _senha_admin_forte(senha_admin)):
+  s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(senha_admin or "admin123"),role="Administrador",tenant_id=0))
+ elif admin and producao and admin.active and cp("admin123",admin.password_hash) and _senha_admin_forte(senha_admin):
+  admin.password_hash=hp(senha_admin)
+  print("[admin] senha padrão substituída pela configuração privada.",flush=True)
+with Session() as s:
+ _configurar_admin(s,os.environ.get("ADMIN_PASSWORD",""),os.environ.get("ADMIN_PASSWORD_RESET_ID",""))
 
  for k,v in [("planos",json.dumps({"basico":29.9,"profissional":59.9,"premium":119.9}))]:
   if not s.query(Setting).filter_by(key=k).first():s.add(Setting(key=k,value=v))
@@ -283,7 +305,9 @@ async def _erro_inesperado(request,exc):
 attempts=defaultdict(list)
 def _aware(dt):return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 def token(u):
- p={"sub":u.username,"role":u.role,"tenant_id":u.tenant_id,"exp":int(time.time())+30*86400};b=base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=");return b+"."+hmac.new(SECRET.encode(),b.encode(),hashlib.sha256).hexdigest()
+ p={"sub":u.username,"role":u.role,"tenant_id":u.tenant_id,"exp":int(time.time())+30*86400}
+ if u.role=="Administrador":p["pwdv"]=hmac.new(SECRET.encode(),(u.password_hash or "").encode(),hashlib.sha256).hexdigest()
+ b=base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=");return b+"."+hmac.new(SECRET.encode(),b.encode(),hashlib.sha256).hexdigest()
 def auth(h):
  if not h or not h.startswith("Bearer "):raise HTTPException(401,"Entre para continuar")
  try:
@@ -298,8 +322,9 @@ def auth(h):
  with Session() as s:
   u=s.query(User).filter_by(username=p["sub"]).first()
   if not u or not u.active:raise HTTPException(403,"Acesso bloqueado. Fale com a IDEIA TECNOLOGIA.")
-  if PRODUCAO and u.role=="Administrador" and cp("admin123",u.password_hash):
-   raise HTTPException(403,"Administrador: configure uma senha forte no servidor.")
+  if PRODUCAO and u.role=="Administrador":
+   if cp("admin123",u.password_hash):raise HTTPException(403,"Administrador: configure uma senha forte no servidor.")
+   if not hmac.compare_digest(str(p.get("pwdv") or ""),hmac.new(SECRET.encode(),(u.password_hash or "").encode(),hashlib.sha256).hexdigest()):raise HTTPException(401,"Sessão expirada. Entre de novo.")
   p.update({"uid":u.id,"role":u.role or "Cliente","tenant_id":u.tenant_id or 0})
  return p
 def tenant(p):return 0 if p.get("role")=="Administrador" else int(p.get("tenant_id") or 0)
@@ -4943,6 +4968,7 @@ def trocar_senha(b:PasswordIn,authorization:str|None=Header(None)):
  with Session() as s:
   u=_user(s,p)
   if not cp(b.current,u.password_hash):raise HTTPException(401,"Senha atual incorreta.")
+  if PRODUCAO and u.role=="Administrador" and not _senha_admin_forte(b.new):raise HTTPException(400,"Administrador: use pelo menos 12 caracteres, com letras e números.")
   u.password_hash=hp(b.new);_audit(s,p,"troca de senha");s.commit();return {"ok":True,"aviso":"Entre novamente nos aparelhos; biometria antiga deve ser recadastrada."}
 @app.post("/api/seguranca/mfa/iniciar")
 def mfa_iniciar(authorization:str|None=Header(None)):
@@ -5868,6 +5894,7 @@ def senha_redefinir(b:PasswordResetIn):
   if not r or r.used_at or not r.expires_at or _aware(r.expires_at)<now():raise HTTPException(400,"Link inválido ou vencido. Peça um novo.")
   u=s.query(User).filter_by(id=r.user_id,active=1).first()
   if not u:raise HTTPException(400,"Conta indisponível.")
+  if PRODUCAO and u.role=="Administrador" and not _senha_admin_forte(b.new):raise HTTPException(400,"Administrador: use pelo menos 12 caracteres, com letras e números.")
   u.password_hash=hp(b.new);r.used_at=now();s.commit()
  return {"ok":True,"aviso":"Senha redefinida. Entre com a nova senha."}
 @app.get("/api/ia/arte/{offer_id}.svg")
