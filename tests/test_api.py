@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.3'
+ assert c.get('/health').json()['versao']=='2.7.4'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -30,7 +30,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.3'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.4'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -638,7 +638,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.3'
+ diag=diag.json();assert diag['versao']=='2.7.4'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -653,7 +653,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.3'
+ assert c.get('/health').json()['versao']=='2.7.4'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -784,4 +784,15 @@ def test_273_painel_eletronicos_promocoes_compre_seguro():
  assert {'Smartphone Galaxy Teste 256GB','Jogo de Panelas Teste'} <= {o['title'] for o in vp['ofertas']}
  html=c.get('/').text
  for m in ('📱 Eletrônicos','Eletrônicos em promoção','Compre seguro','Comprar seguro no','abaEletronicos','secao=eletronicos','logoMarket'):
+  assert m in html,m
+
+def test_274_janela_eletronico_varias_fotos():
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'});h={'Authorization':'Bearer '+r.json()['token']}
+ fotos=['https://exemplo.com/foto1.jpg','https://exemplo.com/foto2.jpg','javascript:alert(1)']
+ d=c.post('/api/ofertas',headers=h,json={'title':'Fone Bluetooth Teste Janela','category':'Eletrônicos','price':199.90,
+  'old_price':349.90,'marketplace':'Mercado Livre','affiliate_url':'https://meli.la/fone-janela','images':fotos})
+ assert d.status_code==201,d.text;j=d.json()
+ assert j['images']==fotos[:2] and j['image_url']==fotos[0] and j['eletronico'] is True
+ html=c.get('/').text
+ for m in ('fab-mais','abrirJanelaEletronico','Sincronizar preço e foto pelo link','Adicionar fotos do aparelho','Salvar no painel de eletrônicos','galeria'):
   assert m in html,m

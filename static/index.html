@@ -75,6 +75,14 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
 .mlogo{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:13px}.mlogo .plogo{width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;overflow:hidden;flex:none}
 .offer .comprar-seguro{width:100%;background:#16a34a;font-size:16px;padding:14px;margin-top:8px}
 .offer .off{background:#dc2626;color:#fff;border-radius:8px;padding:2px 8px;font-weight:900}
+.fab-mais{position:fixed;right:18px;bottom:104px;z-index:59;width:64px;height:64px;border-radius:50%;font-size:36px;line-height:1;background:linear-gradient(145deg,#22c55e,#16a34a);box-shadow:0 10px 28px #0006;border:3px solid #fff}
+.janela-fundo{display:none;position:fixed;inset:0;background:#071a33cc;z-index:80;align-items:flex-end;justify-content:center}
+.janela{background:#fff;color:#10233f;width:min(620px,100vw);max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px}
+@media(min-width:700px){.janela-fundo{align-items:center}.janela{border-radius:22px}}
+.fotos-prod{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.fotos-prod figure{margin:0;position:relative}.fotos-prod img{width:92px;height:92px;object-fit:cover;border-radius:12px;border:2px solid #e2e8f0}
+.fotos-prod button{position:absolute;top:-7px;right:-7px;width:28px;height:28px;padding:0;border-radius:50%;background:#dc2626;font-size:15px}
+.galeria{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.galeria img{width:52px;height:52px;object-fit:cover;border-radius:9px;cursor:pointer;border:2px solid transparent}.galeria img:hover{border-color:#ff7a00}
+html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
 </style></head><body><div id="loading">Carregando o sistema…<br><small style="color:#bfdbfe">servidor gratuito acordando, pode levar até 1 minuto</small></div>
 
 <section id="login">
@@ -109,7 +117,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.3</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.4</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -133,7 +141,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.3</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.4</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -254,7 +262,7 @@ function bannerEletronicos(total){return `<section class="eletro-banner"><h2>�
 let secaoPub=new URLSearchParams(location.search).get('secao')||'';
 function secaoPublica(sec){secaoPub=sec;loadPublico()}
 function pintarAbas(){[['abaTodas',''],['abaEletronicos','eletronicos'],['abaPromocoes','promocoes']].forEach(([id,v])=>{const b=$(id);if(b)b.className=secaoPub===v?'on':''})}
-function offerCard(o){return `<article class="offer">${o.image_url?`<img src="${esc(o.image_url)}" alt="">`:''}
+function offerCard(o){const fotos=(o.images&&o.images.length?o.images:(o.image_url?[o.image_url]:[]));return `<article class="offer">${fotos.length?`<img id="foto-${o.id}" src="${esc(fotos[0])}" alt="${esc(o.title)}">${fotos.length>1?`<div class="galeria">${fotos.map(f=>`<img src="${esc(f)}" alt="" onclick="document.getElementById('foto-${o.id}').src=this.src">`).join('')}</div>`:''}`:''}
  ${logoMarket(o.marketplace)} ${o.discount?`<span class="off">-${o.discount}% OFF</span>`:''} ${o.coupon?`<span class="tag">Cupom ${esc(o.coupon)}</span>`:''}
  ${o.flash?'<span class="tag">⚡ Relâmpago</span>':''}${o.featured?'<span class="tag">⭐ Destaque</span>':''}
  <h3>${esc(o.title)}</h3>${o.description?`<p>${esc(o.description)}</p>`:''}
@@ -370,9 +378,60 @@ async function vEletronicos(){const slug=me?me.slug:'ideia';let d={ofertas:[],to
  <input readonly value="${esc(link)}" onclick="this.select()">
  <div class="bar"><button class="navy" onclick="window.open('${esc(link)}','_blank')">📱 Abrir loja de eletrônicos</button>
  <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(link)}');toast('Link copiado.')">📋 Copiar link</button>
- <button onclick="go('ofertas')">➕ Adicionar produto</button></div>
+ <button onclick="abrirJanelaEletronico()">➕ Adicionar eletrônico</button></div>
  <p><small>Para um produto entrar aqui, cadastre em <b>Minhas ofertas</b> com categoria <b>Eletrônicos</b> (ou nome de celular, fone, TV, notebook etc.). Promoções são os produtos com preço antigo maior, cupom ou oferta relâmpago.</small></p></div>
- <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque em Adicionar produto e cole o link do Mercado Livre.</p>'}</div>`}
+ <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque no botão + verde e cole o link do Mercado Livre.</p>'}</div><button type="button" class="fab-mais" onclick="abrirJanelaEletronico()" aria-label="Adicionar eletrônico" title="Adicionar eletrônico">+</button>`}
+let fotosJanela=[];
+function abrirJanelaEletronico(){fotosJanela=[];let j=$('janelaEletronico');
+ if(!j){j=document.createElement('div');j.id='janelaEletronico';j.className='janela-fundo';document.body.appendChild(j)}
+ j.innerHTML=`<div class="janela" role="dialog" aria-label="Adicionar eletrônico">
+ <div class="bar"><h2 style="flex:1;margin:0;color:#0f2a52">📱 Adicionar eletrônico</h2><button class="sec" onclick="fecharJanelaEletronico()" aria-label="Fechar">✖</button></div>
+ <label>🔗 Link do marketplace (Mercado Livre, Shopee, Amazon...)*</label>
+ <input id="je_link" placeholder="Cole aqui: https://meli.la/..." onpaste="setTimeout(sincronizarPrecoJanela,80)">
+ <button type="button" class="navy" style="width:100%" onclick="sincronizarPrecoJanela()">⟳ Sincronizar preço e foto pelo link</button>
+ <p id="je_status" aria-live="polite"><small>Cole o link: produto, <b>preço sincroniza sozinho</b> e a foto entra na galeria. Confira e salve.</small></p>
+ <label>Produto*</label><input id="je_title" placeholder="Nome do eletrônico">
+ <div class="f2"><div><label>Preço (R$)*</label><input id="je_price" inputmode="decimal" placeholder="1.499,90"></div>
+ <div><label>Preço antigo (R$)</label><input id="je_old" inputmode="decimal" placeholder="2.199,90"></div></div>
+ <div class="f2"><div><label>Marketplace*</label><select id="je_market">${MARKETS.map(m=>`<option>${m}</option>`).join('')}</select></div>
+ <div><label>Comissão %</label><input id="je_commission" inputmode="decimal" placeholder="8"></div></div>
+ <label>📷 Fotos do produto (várias)</label>
+ <div class="fotos-prod" id="je_fotos"></div>
+ <div class="bar"><button type="button" class="sec" onclick="$('je_file').click()">📷 Adicionar fotos do aparelho</button>
+ <input type="file" id="je_file" accept="image/*" multiple style="display:none" onchange="fotosAparelhoJanela(this)"></div>
+ <div class="bar" style="margin-top:8px"><input id="je_foto_url" placeholder="ou cole o endereço de uma foto https://..." style="flex:1;min-width:200px">
+ <button type="button" class="sec" onclick="fotoUrlJanela()">＋ Foto</button></div>
+ <button type="button" class="ok" style="width:100%;font-size:17px;padding:15px;margin-top:14px" onclick="salvarJanelaEletronico()">💾 Salvar no painel de eletrônicos</button>
+ </div>`;j.style.display='flex';pintarFotosJanela();$('je_link').focus()}
+function fecharJanelaEletronico(){const j=$('janelaEletronico');if(j)j.style.display='none'}
+function pintarFotosJanela(){const c=$('je_fotos');if(!c)return;
+ c.innerHTML=fotosJanela.map((f,i)=>`<figure><img src="${esc(f)}" alt="Foto ${i+1}"><button type="button" onclick="fotosJanela.splice(${i},1);pintarFotosJanela()" aria-label="Remover foto">✖</button></figure>`).join('')||'<small class="empty">Nenhuma foto ainda — sincronize pelo link ou adicione do aparelho.</small>'}
+function fotoUrlJanela(){const u=$('je_foto_url').value.trim();if(!/^https?:\/\//.test(u)){toast('Cole o endereço completo da foto.');return}
+ if(fotosJanela.length>=8){toast('Máximo de 8 fotos.');return}fotosJanela.push(u);$('je_foto_url').value='';pintarFotosJanela()}
+async function fotosAparelhoJanela(inp){for(const arq of [...inp.files].slice(0,8-fotosJanela.length)){
+ const url=await new Promise(res=>{const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');const esc2=Math.min(1,900/img.width);cv.width=img.width*esc2;cv.height=img.height*esc2;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);res(cv.toDataURL('image/jpeg',.82))};img.onerror=()=>res('');img.src=URL.createObjectURL(arq)});
+ if(url)fotosJanela.push(url)}inp.value='';pintarFotosJanela()}
+async function sincronizarPrecoJanela(){const url=$('je_link').value.trim();const st=$('je_status');
+ if(!url){st.textContent='Cole o link do marketplace primeiro.';$('je_link').focus();return}
+ st.innerHTML='<span class="bolinha-gerando"></span> Sincronizando preço e foto pelo link...';
+ try{const d=await api('/api/ofertas/importar-link',{method:'POST',body:JSON.stringify({url})});
+  if(d.title)$('je_title').value=d.title;
+  if(d.price)$('je_price').value=Number(d.price).toFixed(2).replace('.',',');
+  if(d.old_price)$('je_old').value=Number(d.old_price).toFixed(2).replace('.',',');
+  if(d.marketplace)$('je_market').value=d.marketplace;
+  if(d.commission_rate!=null)$('je_commission').value=String(d.commission_rate).replace('.',',');
+  const novas=[...(d.images||[]),d.image_url].filter(Boolean);
+  novas.forEach(f=>{if(!fotosJanela.includes(f)&&fotosJanela.length<8)fotosJanela.push(f)});pintarFotosJanela();
+  st.innerHTML='✅ Preço sincronizado: <b>'+(d.price?brl(d.price):'confira o preço')+'</b>. '+esc(d.aviso||'Confira e salve.');
+ }catch(e){st.textContent='⚠️ '+e.message+' Você pode preencher preço e fotos manualmente.'}}
+async function salvarJanelaEletronico(){const link=$('je_link').value.trim();
+ if(!link){toast('Cole o link do marketplace.');$('je_link').focus();return}
+ if(!$('je_title').value.trim()){toast('Faltou o nome do produto.');$('je_title').focus();return}
+ if(!dinheiro($('je_price').value)){toast('Faltou o preço — sincronize pelo link ou digite.');$('je_price').focus();return}
+ try{await api('/api/ofertas',{method:'POST',body:JSON.stringify({title:$('je_title').value.trim(),category:'Eletrônicos',
+  marketplace:$('je_market').value,price:dinheiro($('je_price').value),old_price:dinheiro($('je_old').value),
+  affiliate_url:link,image_url:fotosJanela[0]||'',images:fotosJanela,commission_rate:dinheiro($('je_commission').value),source:'painel-eletronicos'})});
+  fecharJanelaEletronico();toast('Eletrônico salvo no painel ✅');vEletronicos()}catch(e){toast(e.message)}}
 async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes')).items}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🔌 Integrações e afiliados</h3>
  <p>Cole só credenciais oficiais do programa de afiliados. Ficam cifradas no sistema, nunca aparecem de novo e nada é validado ou simulado sem a conta oficial.</p></div>
@@ -730,9 +789,9 @@ async function vEletronicos(){const slug=me?me.slug:'ideia';let d={ofertas:[],to
  <input readonly value="${esc(link)}" onclick="this.select()">
  <div class="bar"><button class="navy" onclick="window.open('${esc(link)}','_blank')">📱 Abrir loja de eletrônicos</button>
  <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(link)}');toast('Link copiado.')">📋 Copiar link</button>
- <button onclick="go('ofertas')">➕ Adicionar produto</button></div>
+ <button onclick="abrirJanelaEletronico()">➕ Adicionar eletrônico</button></div>
  <p><small>Para um produto entrar aqui, cadastre em <b>Minhas ofertas</b> com categoria <b>Eletrônicos</b> (ou nome de celular, fone, TV, notebook etc.). Promoções são os produtos com preço antigo maior, cupom ou oferta relâmpago.</small></p></div>
- <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque em Adicionar produto e cole o link do Mercado Livre.</p>'}</div>`}
+ <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque no botão + verde e cole o link do Mercado Livre.</p>'}</div><button type="button" class="fab-mais" onclick="abrirJanelaEletronico()" aria-label="Adicionar eletrônico" title="Adicionar eletrônico">+</button>`}
 async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){$('view').innerHTML=erroCard('Marketplaces e programas de afiliados',e,'vIntegracoes()');return}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
  <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>
