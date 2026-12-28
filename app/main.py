@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.7"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.0"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -4391,13 +4391,19 @@ def favoritar(oid:int,authorization:str|None=Header(None)):
 
 class MetaIn(BaseModel):
  page_id:str="";page_name:str="";ig_user_id:str="";handle:str="";page_access_token:str="";consent:int=1
+class MetaAppIn(BaseModel):
+ app_id:str="";app_secret:str=""
+class MetaEscolherIn(BaseModel):
+ page_id:str=""
+META_REDIRECT_URI="https://central-ofertas-ideia.onrender.com/api/meta/callback"
+META_SCOPES=["pages_manage_posts","pages_read_engagement","pages_show_list","instagram_basic","instagram_content_publish","business_management"]
 META_GUIA=[
- "1) No Instagram, deixe a conta como profissional (Comercial/Criador) e vincule à sua Página do Facebook no Meta Business Suite.",
- "2) Abra developers.facebook.com/apps, crie um app da empresa e adicione Facebook Login/Instagram. Para usar só na sua conta, você entra como administrador/testador do app; para vender a outros clientes, a Meta exige revisão do app (acesso avançado) e verificação da empresa.",
- "3) Gere o token de acesso da Página (Graph API Explorer ou usuário do sistema nas Configurações da empresa) com pages_manage_posts, pages_read_engagement, instagram_basic e instagram_content_publish. Token de usuário comum não posta na Página.",
- "4) Cole aqui embaixo o ID da Página e o token da Página. O ID do Instagram é opcional: o teste descobre pelo vínculo com a Página. Nunca mande o token no chat nem em print.",
- "5) Toque em Salvar credenciais e depois em Testar conexão real. Só fica verde/conectado quando a Meta confirma a Página (e o Instagram vinculado).",
- "6) Conectado: em Criar divulgação marque Facebook/Instagram e use Divulgar TODOS — a Central agenda e posta sozinha no horário, com log de enviado/erro. Instagram exige foto pública do produto.",
+ "1) No app Meta, em Login do Facebook para empresas > Configurações, cadastre o Redirect URI mostrado no cartão (copie e cole exatamente).",
+ "2) Cole aqui o App ID e o App Secret do seu app Meta (só aqui dentro, nunca no chat/print). O Secret fica cifrado só no servidor.",
+ "3) Toque em Conectar com Facebook, entre na sua conta e autorize a Página Ideia Shop e o Instagram profissional vinculado.",
+ "4) Se houver mais de uma Página, escolha a certa na lista. A Central testa na Graph API e só marca verde quando a Meta confirma.",
+ "5) Conectado: em Criar divulgação marque Facebook/Instagram e use Divulgar TODOS — a Central agenda e posta sozinha no horário, com log de enviado/erro. Instagram exige foto pública do produto.",
+ "Alternativa manual: os campos de ID/token da Página continuam abaixo, para quem já tem token da Página.",
  "Status do WhatsApp: a Meta não libera nenhum sistema postar no Status automaticamente. Continua manual (1 toque seu); conexão não-oficial por QR arrisca banir o número e não é usada aqui."]
 def _meta_row(s,tid,platform):
  return s.query(SocialAccount).filter_by(tenant_id=tid,platform=platform).first()
@@ -4407,7 +4413,7 @@ def _meta_cred(s,tid):
   if r and r.credentials_enc:
    try:
     raw=FERNET.decrypt(r.credentials_enc.encode()).decode();d=json.loads(raw)
-    if isinstance(d,dict) and d.get("page_access_token"):return d
+    if isinstance(d,dict) and d:return d
    except Exception:pass
  return {}
 def _meta_estado(s,tid):
@@ -4417,10 +4423,14 @@ def _meta_estado(s,tid):
   "account_name":(getattr(r,"account_name","") or "") if r else "",
   "handle":(r.handle or "") if r else "","ultimo_erro":(r.last_error or "") if r else "",
   "last_test_at":r.last_test_at.isoformat() if r and getattr(r,"last_test_at",None) else None}
+ pend=(cred.get("oauth_pending") or {}).get("pages") or []
  return {"facebook":d(fb),"instagram":d(ig),"credenciais_salvas":bool(cred.get("page_access_token")),
  "page_id":cred.get("page_id",""),"ig_user_id":cred.get("ig_user_id",""),
+ "app_id":cred.get("app_id","") or ("2329442354295050" if tid==0 else ""),"app_secret_salvo":bool(cred.get("app_secret")),
+ "redirect_uri":META_REDIRECT_URI,"oauth_paginas":[{"id":str(x.get("id","")),"name":x.get("name",""),
+  "instagram":((x.get("instagram_business_account") or {}).get("username") or "")} for x in pend],
  "conectado":bool(fb and fb.status=="conectado"),"instagram_conectado":bool(ig and ig.status=="conectado"),
- "guia":META_GUIA,"permissoes":["pages_manage_posts","pages_read_engagement","instagram_basic","instagram_content_publish"],
+ "guia":META_GUIA,"permissoes":META_SCOPES,
  "links":{"business_suite":"https://business.facebook.com/","apps_meta":"https://developers.facebook.com/apps/",
  "graph_explorer":"https://developers.facebook.com/tools/explorer/"}}
 def _meta_graph(method,path,token,params=None):
@@ -4514,6 +4524,48 @@ def _tentar_publicar_meta(s,r):
    row=_meta_row(s,r.tenant_id,r.channel)
    if row:row.status="erro na conexão Meta";row.last_error=detalhe;row.last_test_at=now();s.add(row)
   return False
+
+def _meta_salvar_cred(s,tid,cred,status=None):
+ enc=FERNET.encrypt(json.dumps(cred).encode()).decode()
+ for platform in ("Facebook","Instagram"):
+  r=_meta_row(s,tid,platform) or SocialAccount(tenant_id=tid,platform=platform)
+  r.credentials_enc=enc;r.consent=1
+  if status and r.status!="conectado":r.status=status
+  s.add(r)
+ s.flush()
+def _meta_oauth_state(p,tid,nonce):
+ payload={"sub":p.get("sub"),"uid":p.get("uid"),"tid":tid,"nonce":nonce,"exp":int(time.time())+1800}
+ b=base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+ return b+"."+hmac.new(SECRET.encode(),("meta-oauth:"+b).encode(),hashlib.sha256).hexdigest()
+def _meta_oauth_validar(state):
+ try:
+  b,sig=str(state or "").split(".",1)
+  if not hmac.compare_digest(sig,hmac.new(SECRET.encode(),("meta-oauth:"+b).encode(),hashlib.sha256).hexdigest()):return None
+  d=json.loads(base64.urlsafe_b64decode(b+"="*(-len(b)%4)))
+  if float(d.get("exp") or 0)<time.time():return None
+  return d
+ except Exception:return None
+def _meta_token_url(params):
+ ver=os.environ.get("META_GRAPH_VERSION","v21.0")
+ status,data=_http_json(f"https://graph.facebook.com/{ver}/oauth/access_token?"+urlencode(params))
+ if status>=400 or not isinstance(data,dict) or data.get("error") or not data.get("access_token"):
+  err=(data.get("error") or {}) if isinstance(data,dict) else {}
+  raise HTTPException(502,"A Meta recusou a troca do código de autorização: "+str(err.get("message") or f"HTTP {status}")+". Confira App ID, App Secret e o Redirect URI cadastrado no app Meta.")
+ return str(data["access_token"])
+def _meta_finalizar_pagina(s,tid,cred,page):
+ ig=page.get("instagram_business_account") or {}
+ cred.pop("oauth_pending",None);cred.pop("oauth_nonce_hash",None)
+ cred.update({"page_id":str(page.get("id") or ""),"page_name":page.get("name") or "",
+  "page_access_token":str(page.get("access_token") or ""),"ig_user_id":str(ig.get("id") or "")})
+ if not cred["page_id"] or not cred["page_access_token"]:
+  raise HTTPException(502,"A Meta não devolveu o token da Página escolhida. Conecte de novo e autorize a Página.")
+ _meta_salvar_cred(s,tid,cred,"credenciais salvas — aguardando teste real")
+ if ig.get("username"):
+  r=_meta_row(s,tid,"Instagram");r.handle="@"+str(ig["username"]);s.add(r);s.flush()
+ return _meta_testar(s,tid)
+def _meta_callback_html(titulo,mensagem,ok=False):
+ cor="#15803d" if ok else "#b91c1c"
+ return Response(content=f"<!doctype html><html lang='pt-BR'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='font-family:system-ui;margin:24px;color:#10233f'><h2 style='color:{cor}'>{hesc(titulo)}</h2><p>{hesc(mensagem)}</p><p><a href='/?meta=retorno' style='display:inline-block;background:#1877f2;color:#fff;padding:14px 20px;border-radius:10px;text-decoration:none;font-weight:700'>Voltar para a Central</a></p><p><small>Depois de voltar, abra 📱 Redes sociais para ver o cartão Facebook + Instagram.</small></p></body></html>",media_type="text/html")
 @app.get("/api/redes-sociais")
 def redes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -4558,6 +4610,92 @@ def meta_put(b:MetaIn,authorization:str|None=Header(None)):
    r.last_error="";s.add(r)
   _audit(s,p,"meta credenciais","facebook/instagram");s.commit()
   return {"ok":True,"status":"credenciais salvas cifradas — aguardando teste real","meta":_meta_estado(s,tid)}
+
+@app.put("/api/redes-sociais/meta/app")
+def meta_app_put(b:MetaAppIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  cred=_meta_cred(s,tid)
+  app_id=re.sub(r"\D","",b.app_id or cred.get("app_id","") or ("2329442354295050" if tid==0 else ""))
+  if not app_id:raise HTTPException(400,"Informe o App ID do seu app Meta (só números).")
+  secret=(b.app_secret or "").strip() or cred.get("app_secret","")
+  if not secret:raise HTTPException(400,"Cole o App Secret do seu app Meta só aqui dentro (nunca no chat/print).")
+  cred.update({"app_id":app_id,"app_secret":secret})
+  _meta_salvar_cred(s,tid,cred,"app Meta salvo — aguardando conectar com Facebook")
+  _audit(s,p,"meta app oauth","app_id salvo; secret cifrado");s.commit()
+  return {"ok":True,"status":"App Meta salvo cifrado — agora toque em Conectar com Facebook","meta":_meta_estado(s,tid)}
+@app.post("/api/redes-sociais/meta/oauth/iniciar")
+def meta_oauth_iniciar(authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  cred=_meta_cred(s,tid)
+  if not cred.get("app_id") or not cred.get("app_secret"):
+   raise HTTPException(400,"Salve primeiro o App ID e o App Secret no cartão Facebook + Instagram.")
+  nonce=secrets.token_urlsafe(24)
+  cred["oauth_nonce_hash"]=hashlib.sha256(nonce.encode()).hexdigest()
+  _meta_salvar_cred(s,tid,cred);s.commit()
+  ver=os.environ.get("META_GRAPH_VERSION","v21.0")
+  url=f"https://www.facebook.com/{ver}/dialog/oauth?"+urlencode({
+   "client_id":cred["app_id"],"redirect_uri":META_REDIRECT_URI,
+   "state":_meta_oauth_state(p,tid,nonce),"scope":",".join(META_SCOPES),"response_type":"code"})
+  return {"ok":True,"url":url,"redirect_uri":META_REDIRECT_URI}
+@app.get("/api/meta/callback")
+def meta_callback(code:str="",state:str="",error:str="",error_description:str=""):
+ if error:
+  return _meta_callback_html("Conexão cancelada","A Meta informou: "+(error_description or error)+". Volte e toque em Conectar com Facebook para tentar de novo.")
+ d=_meta_oauth_validar(state)
+ if not d or not code:
+  return _meta_callback_html("Link de conexão inválido","O código de segurança (state) está inválido ou vencido. Volte à Central, abra Redes sociais e toque em Conectar com Facebook de novo.")
+ tid=int(d.get("tid") or 0)
+ with Session() as s:
+  u=s.query(User).filter_by(id=d.get("uid"),username=d.get("sub")).first()
+  if not u or not u.active or tenant({"role":u.role,"tenant_id":u.tenant_id})!=tid:
+   return _meta_callback_html("Sessão não confere","O usuário/empresa deste link não confere mais. Entre na Central e conecte de novo.")
+  cred=_meta_cred(s,tid)
+  if not cred.get("app_id") or not cred.get("app_secret"):
+   return _meta_callback_html("App Meta não salvo","Salve o App ID e o App Secret no cartão Facebook + Instagram e conecte de novo.")
+  if not hmac.compare_digest(str(cred.get("oauth_nonce_hash") or ""),hashlib.sha256(str(d.get("nonce") or "").encode()).hexdigest()):
+   return _meta_callback_html("Link já usado","Este link de conexão já foi usado ou foi substituído. Volte à Central e toque em Conectar com Facebook de novo.")
+  cred.pop("oauth_nonce_hash",None);_meta_salvar_cred(s,tid,cred);s.commit()
+  try:
+   curto=_meta_token_url({"client_id":cred["app_id"],"client_secret":cred["app_secret"],
+    "redirect_uri":META_REDIRECT_URI,"code":code})
+   longo=_meta_token_url({"grant_type":"fb_exchange_token","client_id":cred["app_id"],
+    "client_secret":cred["app_secret"],"fb_exchange_token":curto})
+   contas=_meta_graph("GET","me/accounts",longo,
+    {"fields":"id,name,access_token,instagram_business_account{id,username,name}","limit":"100"})
+   pages=[x for x in (contas.get("data") or []) if x.get("id") and x.get("access_token")]
+   if not pages:
+    raise HTTPException(502,"Nenhuma Página do Facebook foi autorizada. Conecte de novo e marque a Página Ideia Shop na autorização da Meta.")
+   if len(pages)>1:
+    cred["oauth_pending"]={"pages":pages,"expires":int(time.time())+1800}
+    _meta_salvar_cred(s,tid,cred,"aguardando escolher a Página do Facebook");s.commit()
+    return _meta_callback_html("Escolha a Página","A Meta autorizou mais de uma Página. Volte à Central, abra Redes sociais e toque na Página certa da lista.",True)
+   estado=_meta_finalizar_pagina(s,tid,cred,pages[0]);s.commit()
+   return _meta_callback_html("Facebook conectado ✅","A Meta confirmou a Página "+(estado["facebook"]["account_name"] or estado["page_id"])+(" e o Instagram "+(estado["instagram"]["handle"] or estado["ig_user_id"])+"." if estado["instagram_conectado"] else ". O Instagram ainda não apareceu vinculado à Página."),True)
+  except HTTPException as e:
+   for platform in ("Facebook","Instagram"):
+    r=_meta_row(s,tid,platform)
+    if r and r.status!="conectado":r.status="erro na conexão Meta";r.last_error=str(e.detail)[:900];r.last_test_at=now();s.add(r)
+   s.commit()
+   return _meta_callback_html("Não conectou",str(e.detail))
+@app.post("/api/redes-sociais/meta/oauth/escolher")
+def meta_oauth_escolher(b:MetaEscolherIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  cred=_meta_cred(s,tid);pend=cred.get("oauth_pending") or {}
+  if float(pend.get("expires") or 0)<time.time():
+   raise HTTPException(400,"A escolha da Página venceu. Toque em Conectar com Facebook de novo.")
+  page=next((x for x in (pend.get("pages") or []) if str(x.get("id"))==str(b.page_id)),None)
+  if not page:raise HTTPException(400,"Página não encontrada na autorização da Meta. Conecte de novo.")
+  try:estado=_meta_finalizar_pagina(s,tid,cred,page)
+  except HTTPException as e:
+   for platform in ("Facebook","Instagram"):
+    r=_meta_row(s,tid,platform)
+    if r:r.status="erro na conexão Meta";r.last_error=str(e.detail)[:900];r.last_test_at=now();s.add(r)
+   s.commit();raise
+  _audit(s,p,"meta oauth escolher pagina",estado["facebook"]["account_name"]);s.commit()
+  return {"ok":True,"mensagem":"✅ Meta confirmou a Página "+(estado["facebook"]["account_name"] or estado["page_id"])+".","meta":estado}
 @app.post("/api/redes-sociais/meta/testar")
 def meta_testar(authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)

@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.7'
+ assert c.get('/health').json()['versao']=='2.8.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.7'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.7'
+ diag=diag.json();assert diag['versao']=='2.8.0'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.7'
+ assert c.get('/health').json()['versao']=='2.8.0'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1057,3 +1057,57 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
   assert s.query(m.Offer).count()==1
   assert s.query(m.AuditLog).count()==2
  engine.dispose()
+
+def test_280_meta_oauth_oficial(monkeypatch):
+ import app.main as main
+ from urllib.parse import urlparse,parse_qs
+ assert c.get('/health').json()['versao']=='2.8.0'
+ html=c.get('/').text
+ for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
+  assert m in html,m
+ main.attempts.clear()
+ r=c.post('/api/cadastro',json={'nome':'OAuth','empresa':'Loja OAuth','email':'oauth@example.com','whatsapp':'(99) 98888-7777','senha':'senha123','repita_senha':'senha123','desejo':'conectar meta'})
+ assert r.status_code==201,r.text;h={'Authorization':'Bearer '+r.json()['token']}
+ # state invalido nao conecta
+ bad=c.get('/api/meta/callback?code=x&state=invalido')
+ assert bad.status_code==200 and 'inválido' in bad.text
+ d=c.put('/api/redes-sociais/meta/app',headers=h,json={'app_id':'2329442354295050','app_secret':'SECRET-TESTE-NAO-REAL'})
+ assert d.status_code==200,d.text
+ assert d.json()['meta']['app_secret_salvo'] is True and 'SECRET-TESTE-NAO-REAL' not in d.text
+ ini=c.post('/api/redes-sociais/meta/oauth/iniciar',headers=h,json={})
+ assert ini.status_code==200,ini.text
+ q=parse_qs(urlparse(ini.json()['url']).query)
+ assert q['redirect_uri']==['https://central-ofertas-ideia.onrender.com/api/meta/callback']
+ assert set(q['scope'][0].split(','))=={'pages_manage_posts','pages_read_engagement','pages_show_list','instagram_basic','instagram_content_publish','business_management'}
+ state=q['state'][0]
+ trocas=[]
+ def token_url(params):
+  trocas.append(params)
+  assert params['client_secret']=='SECRET-TESTE-NAO-REAL'
+  return 'USER-LONGO' if params.get('grant_type')=='fb_exchange_token' else 'USER-CURTO'
+ monkeypatch.setattr(main,'_meta_token_url',token_url)
+ def graph(method,path,token,params=None):
+  if path=='me/accounts':
+   assert token=='USER-LONGO'
+   return {'data':[
+    {'id':'111','name':'Outra Página','access_token':'PAGE-TOKEN-OUTRA'},
+    {'id':'222','name':'Ideia Shop','access_token':'PAGE-TOKEN-TESTE','instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}]}
+  assert path=='222' and token=='PAGE-TOKEN-TESTE'
+  return {'id':'222','name':'Ideia Shop','instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}
+ monkeypatch.setattr(main,'_meta_graph',graph)
+ cb=c.get('/api/meta/callback',params={'code':'codigo-teste','state':state})
+ assert cb.status_code==200 and 'Escolha a Página' in cb.text
+ assert 'PAGE-TOKEN' not in cb.text and 'SECRET-TESTE' not in cb.text
+ redes=c.get('/api/redes-sociais',headers=h)
+ assert [x['name'] for x in redes.json()['meta']['oauth_paginas']]==['Outra Página','Ideia Shop']
+ assert 'PAGE-TOKEN' not in redes.text and 'SECRET-TESTE' not in redes.text
+ esc=c.post('/api/redes-sociais/meta/oauth/escolher',headers=h,json={'page_id':'222'})
+ assert esc.status_code==200,esc.text
+ meta=esc.json()['meta']
+ assert meta['conectado'] is True and meta['instagram_conectado'] is True
+ assert meta['page_id']=='222' and meta['ig_user_id']=='333' and meta['instagram']['handle']=='@conexcell_cx'
+ assert 'PAGE-TOKEN' not in esc.text and 'SECRET-TESTE' not in esc.text
+ # state e de uso unico
+ replay=c.get('/api/meta/callback',params={'code':'codigo-teste','state':state})
+ assert 'já foi usado' in replay.text
+ assert len(trocas)==2

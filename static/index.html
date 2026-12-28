@@ -117,7 +117,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.7</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.8.0</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -141,7 +141,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.7</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.8.0</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -823,11 +823,19 @@ async function vRedes(){let items=[],meta={};try{const d=await api('/api/redes-s
  <p>Depois de conectado e testado, <b>Divulgar TODOS agenda e a Central posta sozinha</b> na Página e no Instagram profissional, com log de enviado/erro. Sem teste aprovado pela Meta, nada é fingido.</p>
  <details open><summary><b>Passo a passo da conexão oficial</b></summary>
  <ol>${(meta.guia||[]).map(x=>`<li style="margin:8px 0">${esc(x)}</li>`).join('')}</ol>
- <div class="bar">
- <a href="${esc((meta.links||{}).business_suite||'https://business.facebook.com/')}" target="_blank" rel="noopener"><button class="navy">1. Meta Business Suite</button></a>
- <a href="${esc((meta.links||{}).apps_meta||'https://developers.facebook.com/apps/')}" target="_blank" rel="noopener"><button class="navy">2. Apps da Meta</button></a>
- <a href="${esc((meta.links||{}).graph_explorer||'https://developers.facebook.com/tools/explorer/')}" target="_blank" rel="noopener"><button class="navy">3. Gerar token da Página</button></a></div>
- <p><small>Permissões do token: <b>${esc((meta.permissoes||[]).join(', '))}</b></small></p></details>
+ <p><small>Permissões: <b>${esc((meta.permissoes||[]).join(', '))}</b></small></p></details>
+ <h3>🔐 Conectar com Facebook (OAuth oficial — sem gerar token manual)</h3>
+ <label>Redirect URI — cadastre exatamente este endereço no app Meta (Login do Facebook para empresas &gt; Configurações)</label>
+ <div class="bar"><input id="meta_redirect" readonly value="${esc(meta.redirect_uri||'https://central-ofertas-ideia.onrender.com/api/meta/callback')}" style="flex:1;min-width:220px">
+ <button type="button" class="sec" onclick="copiarMetaRedirect()">📋 Copiar</button></div>
+ <label>App ID do app Meta (só números)</label><input id="meta_app_id" inputmode="numeric" value="${esc(meta.app_id||'')}" placeholder="Ex.: 2329442354295050">
+ <label>App Secret do app Meta (cole só aqui dentro — nunca no chat/print)</label>
+ <div class="eye"><input id="meta_app_secret" type="password" autocomplete="off" placeholder="${meta.app_secret_salvo?'Já salvo cifrado — cole só para trocar':'App Secret do app Ideia Shop'}">
+ <button type="button" onclick="toggleEyeId('meta_app_secret')">👁️</button></div>
+ <div class="bar" style="margin-top:10px"><button onclick="salvarMetaApp()">💾 Salvar App ID/Secret</button>
+ <button class="ok" onclick="conectarMetaOAuth()" style="background:#1877f2">📘 Conectar com Facebook</button></div>
+ ${(meta.oauth_paginas||[]).length?`<h3>Escolha a Página autorizada</h3>${meta.oauth_paginas.map(x=>`<div class="bar"><button onclick="escolherMetaPagina('${esc(x.id)}')">✅ ${esc(x.name||x.id)}${x.instagram?' · Instagram @'+esc(x.instagram):''}</button></div>`).join('')}`:''}
+ <details><summary><b>Alternativa manual (ID + token da Página)</b></summary>
  <label>ID da Página do Facebook (só números)</label><input id="meta_page_id" inputmode="numeric" value="${esc(meta.page_id||'')}" placeholder="Ex.: 123456789012345">
  <label>Nome da Página (opcional)</label><input id="meta_page_name" value="${esc(fb.account_name||'')}" placeholder="Nome da sua Página">
  <label>ID do Instagram profissional (opcional — o teste descobre)</label><input id="meta_ig_id" inputmode="numeric" value="${esc(meta.ig_user_id||'')}" placeholder="Deixe vazio para descobrir pelo vínculo">
@@ -838,6 +846,7 @@ async function vRedes(){let items=[],meta={};try{const d=await api('/api/redes-s
  <div class="bar" style="margin-top:10px"><button onclick="salvarMeta()">💾 Salvar credenciais</button>
  <button class="ok" onclick="testarMeta()">✅ Testar conexão real</button>
  ${meta.credenciais_salvas?`<button class="sec" onclick="desconectarMeta()">Desconectar</button>`:''}</div>
+ </details>
  <p id="meta_result"><small>Verde só quando a Meta confirma. Se der erro, ele aparece aqui e no log — sem fingir conexão.</small></p></div>`;
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
  <p>Publicação automática só com app/conta oficial aprovada. Facebook + Instagram conectam no cartão azul abaixo. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
@@ -850,6 +859,11 @@ async function vRedes(){let items=[],meta={};try{const d=await api('/api/redes-s
  <button type="button" onclick="toggleEyeId('soc_cred_${i}')">👁️</button></div>
  <label><input type="checkbox" id="soc_consent_${i}" ${r.consent?'checked':''} style="width:auto"> Destinatários autorizaram receber (obrigatório no WhatsApp)</label><br>
  <button onclick="salvarRede(${i},'${esc(r.platform)}')">Salvar / conectar</button></div>`).join('')}`}
+function copiarMetaRedirect(){const v=$('meta_redirect').value;navigator.clipboard&&navigator.clipboard.writeText(v);toast('Redirect URI copiado')}
+async function salvarMetaApp(){try{const d=await api('/api/redes-sociais/meta/app',{method:'PUT',body:JSON.stringify({app_id:$('meta_app_id').value,app_secret:$('meta_app_secret').value})});toast('✅ '+d.status);vRedes()}catch(e){toast(e.message);if($('meta_result'))$('meta_result').innerHTML='<b style="color:#b91c1c">'+esc(e.message)+'</b>'}}
+async function conectarMetaOAuth(){try{if($('meta_app_secret').value||$('meta_app_id').value)await api('/api/redes-sociais/meta/app',{method:'PUT',body:JSON.stringify({app_id:$('meta_app_id').value,app_secret:$('meta_app_secret').value})});
+ const d=await api('/api/redes-sociais/meta/oauth/iniciar',{method:'POST',body:'{}'});location.href=d.url}catch(e){toast(e.message);if($('meta_result'))$('meta_result').innerHTML='<b style="color:#b91c1c">'+esc(e.message)+'</b>'}}
+async function escolherMetaPagina(id){try{const d=await api('/api/redes-sociais/meta/oauth/escolher',{method:'POST',body:JSON.stringify({page_id:id})});toast(d.mensagem);vRedes()}catch(e){toast(e.message)}}
 async function salvarMeta(){try{const d=await api('/api/redes-sociais/meta',{method:'PUT',body:JSON.stringify({
  page_id:$('meta_page_id').value,page_name:$('meta_page_name').value,ig_user_id:$('meta_ig_id').value,
  handle:$('meta_handle').value,page_access_token:$('meta_token').value,consent:1})});
