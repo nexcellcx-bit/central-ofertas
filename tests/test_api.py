@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.4.5'
+ assert c.get('/health').json()['versao']=='2.4.6'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho']:
@@ -29,7 +29,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.5'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.4.6'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -219,7 +219,7 @@ def test_importar_link_mercado_livre_automatico(monkeypatch):
  salva=[o for o in vitrine if o['external_id']=='MLB123456789'][0]
  assert salva['commission_rate']==12 and salva['estimated_commission']==34.8 and salva['image_url'].endswith('panelas.jpg')
  html=c.get('/').text
- for trecho in ['Cole o link de afiliado e preenche sozinho','Preencher automaticamente','importarLinkOferta','Salvar na vitrine','o_preview']:
+ for trecho in ['Cole aqui o link do Mercado Livre','Preencher automaticamente','importarLinkOferta','Salvar na vitrine','o_preview']:
   assert trecho in html,trecho
 
 
@@ -587,3 +587,14 @@ def test_chat_responde_envio_mercado_livre():
  assert d['tipo']=='ideia' and 'administrador' in d['resposta']
  d=c.post('/api/minha-ideia',headers=h,json={'texto':'Preciso de ajuda com isso aqui'}).json()
  assert d['tipo']=='duvida' and 'Encaminhei' not in d['resposta']
+
+
+def test_campo_link_ml_topo_minhas_ofertas():
+ html=c.get('/').text
+ # campo visivel no topo de Minhas ofertas, divulgacao como antes
+ assert '➕ Adicionar produto do Mercado Livre' in html
+ assert '⚡ Cole aqui o link do Mercado Livre' in html
+ assert 'topo de Minhas ofertas' in html
+ assert html.index('Adicionar produto do Mercado Livre') < html.index('id="o_title"')
+ assert '🚀 Divulgar TODOS de uma vez' in html
+ assert 'ml_link_painel' not in html and 'ml_link_divulgar' not in html

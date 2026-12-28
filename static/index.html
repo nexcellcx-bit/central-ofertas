@@ -99,7 +99,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="mostrarLogin()">← Já sou cliente: entrar</button></div>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.5</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.4.6</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -118,7 +118,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.5</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.4.6</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -246,12 +246,12 @@ async function alerta(id){const c=prompt('Seu e-mail ou WhatsApp');if(!c)return;
  const p=prompt('Avisar abaixo de quanto? (ex.: 79,90)');if(!p)return;
  try{const d=await api('/api/alerta/'+id,{method:'POST',body:JSON.stringify({contact:c,target_price:dinheiro(p)})});alert(d.aviso)}catch(e){alert(e.message)}}
 async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}catch(e){toast(e.message)}
- $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🏷️ Nova oferta</h3>
+ $('view').innerHTML=`<div class="card" style="border:3px solid #f59e0b"><h2 style="margin-top:0;color:#0f2a52">➕ Adicionar produto do Mercado Livre</h2>
   <div style="background:#fff7e6;border:2px solid #f59e0b;border-radius:14px;padding:12px;margin-bottom:12px">
-  <label style="font-size:17px">⚡ Cole o link de afiliado e preenche sozinho</label>
-  <input id="o_link" placeholder="Cole aqui: https://meli.la/..." onpaste="setTimeout(importarLinkOferta,80)" oninput="agendarImportacaoLink()">
-  <button type="button" onclick="importarLinkOferta()" style="margin-top:8px">⚡ Preencher automaticamente</button>
-  <p id="o_import_status" aria-live="polite" style="margin:8px 0 0"><small>Produto, preço, foto e categoria vêm do Mercado Livre. Sem senha.</small></p>
+  <label style="font-size:18px;font-weight:800">⚡ Cole aqui o link do Mercado Livre</label>
+  <input id="o_link" placeholder="Cole aqui: https://meli.la/..." onpaste="setTimeout(importarLinkOferta,80)" oninput="agendarImportacaoLink()" style="font-size:17px;padding:14px">
+  <button type="button" onclick="importarLinkOferta()" style="margin-top:8px;width:100%;font-size:17px;padding:14px">⚡ Preencher automaticamente</button>
+  <p id="o_import_status" aria-live="polite" style="margin:8px 0 0"><small>É aqui, no topo de Minhas ofertas: cole o link, produto, preço, foto e categoria preenchem sozinhos. Depois confira a comissão e toque em Salvar na vitrine.</small></p>
   <img id="o_preview" alt="Foto do produto importado" style="display:none;width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin-top:10px;background:#fff"></div>
   <label>Produto*</label><input id="o_title" placeholder="Nome do produto">
   <label>Descrição</label><input id="o_desc">

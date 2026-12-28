@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse,RedirectResponse,Response
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.5"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.4.6"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3061,7 +3061,7 @@ def rafael(texto):
                 "e comissões entram sozinhos e a sincronização repete "
                 "a cada 30 minutos no servidor, sem duplicar. "
                 "Mercado Livre e Magalu não têm API pública de "
-                "afiliado: neles cole o link oficial em Minhas ofertas "
+                "afiliado: neles cole o link oficial no topo de Minhas ofertas "
                 "que preenche sozinho. Depois, em Criar divulgação, "
                 "o botão IA preenche a descrição e o Divulgar TODOS "
                 "agenda todos de uma vez. Se travar em alguma tela, "
@@ -3098,9 +3098,8 @@ def rafael(texto):
     if tem("importar", "colar o link", "link do produto", "meli.la",
            "preencher automatico", "preenche sozinho"):
         return ("Para importar sem digitar um por um: copie o link de "
-                "afiliado no app do marketplace, va em Minhas ofertas, "
-                "cole no campo 'Cole o link de afiliado e preenche "
-                "sozinho' e toque em Preencher automaticamente. Produto, "
+                "afiliado no app do marketplace, va em Minhas ofertas (campo no topo), "
+                "cole no campo 'Cole aqui o link do Mercado Livre' e toque em Preencher automaticamente. Produto, "
                 "preco e foto preenchem sozinhos; confira e toque em "
                 "Salvar na vitrine.", "duvida", None)
     if tem("comissao", "quanto ganho", "quanto vou ganhar"):
@@ -3974,7 +3973,7 @@ def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
   return auto_testar(marketplace,authorization)
  if marketplace in ("Mercado Livre","Magazine Luiza"):
   return {"ok":False,"semaforo":"amarelo","status":"manual honesto",
-  "mensagem":marketplace+" não tem API pública de afiliado: gere o link oficial no app/painel e cole em Minhas ofertas. Nada é simulado."}
+  "mensagem":marketplace+" não tem API pública de afiliado: gere o link oficial no app/painel e cole no topo de Minhas ofertas. Nada é simulado."}
  with Session() as s:
   r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=marketplace).first()
   if not r or (not r.credentials_enc and not r.affiliate_id):
@@ -4495,10 +4494,10 @@ AUTO_MARKETS={
  "permissao":"Credenciais criadas na área de desenvolvedor da Hotmart. Produto Hotmart entra com link oficial manual; a API sincroniza vendas/comissões."},
 "Mercado Livre":{"icone":"🟡","portal":"https://www.mercadolivre.com.br/afiliados","api":"Sem API pública de afiliado",
  "campos":[],"capacidades":["Link oficial gerado no app/painel e colado na Central","Importação automática pelo link (produto/preço/foto)"],
- "permissao":"Manual honesto: o Mercado Livre não libera API pública de afiliado. Gere o link no app e cole em Minhas ofertas."},
+ "permissao":"Manual honesto: o Mercado Livre não libera API pública de afiliado. Gere o link no app e cole no topo de Minhas ofertas."},
 "Magazine Luiza":{"icone":"🔵","portal":"https://www.parceiromagalu.com.br/","api":"Sem API pública de afiliado",
  "campos":[],"capacidades":["Link oficial do Parceiro Magalu colado na Central"],
- "permissao":"Manual honesto: o Magalu não libera API pública de afiliado. Gere o link no painel do parceiro e cole em Minhas ofertas."}}
+ "permissao":"Manual honesto: o Magalu não libera API pública de afiliado. Gere o link no painel do parceiro e cole no topo de Minhas ofertas."}}
 def _credenciais(s,tid,marketplace):
  r=s.query(Integration).filter_by(tenant_id=tid,marketplace=marketplace).first()
  if not r or not r.credentials_enc:return {},r
@@ -4939,7 +4938,7 @@ def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
   out=_awin_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
  elif marketplace=="Hotmart":
   out=_hotmart_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
- else:raise HTTPException(400,f"{marketplace} é manual honesto: cole o link oficial em Minhas ofertas.")
+ else:raise HTTPException(400,f"{marketplace} é manual honesto: cole o link oficial no topo de Minhas ofertas.")
  if r:r.status="conectado";r.last_test_at=now();r.last_error="";s.add(r)
  row.last_sync_at=now();row.last_status="ok"
  row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)

@@ -1,5 +1,7 @@
 # IDEIA TECNOLOGIA — Central de Ofertas
 Slogan: Conecte. Divulgue. Venda. Ganhe comissões.
+Versão 2.4.6 — campo do link do Mercado Livre no topo de Minhas ofertas (➕ Adicionar produto do Mercado Livre); tela Criar divulgação mantida como antes.
+
 Versão 2.4.2 — importação automática pelo link de afiliado — interface padrão linha PRO (modelo DJ ACABAMENTOS).
 
 Login primeiro (usuário/e-mail + senha com olhinho; sessão só na aba, igual DJ),
