@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.1'
+ assert c.get('/health').json()['versao']=='2.7.2'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -30,7 +30,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.1'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.2'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -469,7 +469,7 @@ def test_divulgar_todos_uma_vez():
  assert c.post('/api/publicacoes/divulgar-todos',headers=h,
   json={'channel':'RedeX'}).status_code==400
  html=c.get('/').text
- assert 'Divulgar TODOS de uma vez' in html and 'GERAR ANÚNCIOS DE TODOS E AGENDAR' in html
+ assert 'ENVIO EM MASSA — Divulgar TODOS de uma vez' in html and 'GERAR ANÚNCIOS DE TODOS E AGENDAR' in html
 
 def test_botao_ia_descricao_divulgacao():
  # captura: campo de texto vazio; botao IA colado na descricao preenche automatico
@@ -552,7 +552,7 @@ def test_status_envio_log_e_sem_repetir():
   json={'channel':'Instagram','interval_minutes':60}).json()
  assert 'resumo_fila' in j and 'log' in j and j['resultado_envio']
  html=c.get('/').text
- assert 'bolinha-gerando' in html and 'Gerando anúncios e colocando na fila' in html
+ assert 'bolinha-gerando' in html and 'Gerando envio em massa para' in html
  assert 'Como saber se foi?' in html and 'Falta compartilhar' in html
  assert 'Log de envio' in html and 'Já compartilhei' in html
  assert 'Só um produto (opcional)' in html
@@ -597,7 +597,7 @@ def test_campo_link_ml_topo_minhas_ofertas():
  assert '⚡ Cole aqui o link do Mercado Livre' in html
  assert 'topo de Minhas ofertas' in html
  assert html.index('Adicionar produto do Mercado Livre') < html.index('id="o_title"')
- assert '🚀 Divulgar TODOS de uma vez' in html
+ assert '📣 ENVIO EM MASSA — Divulgar TODOS de uma vez' in html
  assert 'ml_link_painel' not in html and 'ml_link_divulgar' not in html
 
 
@@ -638,7 +638,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.1'
+ diag=diag.json();assert diag['versao']=='2.7.2'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -653,7 +653,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.1'
+ assert c.get('/health').json()['versao']=='2.7.2'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -736,3 +736,28 @@ def test_27_clique_origem_financeiro_periodos_arte_e_senha():
  # vitrine ordenada/compartilhável
  v=c.get('/api/vitrine/ideia').json(); assert v['ofertas'] and v['ofertas'][0]['buy_label']=='Comprar agora'
  html=c.get('/').text; assert 'Compartilhar oferta' in html and 'Esqueci minha senha' in html and 'Arte IA' in html
+
+def test_272_envio_massa_horario_automatico_paginas_log():
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ assert r.status_code==200,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ for i in range(3):
+  assert c.post('/api/ofertas',headers=h,json={'title':f'Produto Massa {i}','price':50+i,
+   'marketplace':'Mercado Livre','commission_rate':10,
+   'affiliate_url':f'https://meli.la/massa{i}'}).status_code==201
+ d=c.post('/api/publicacoes/divulgar-todos',headers=h,json={
+  'channels':['Threads','Pinterest'],'horario_automatico':1,
+  'campaign':'Campanha teste massa','scheduled_at':'2026-12-28T13:00:00+00:00'})
+ assert d.status_code==201,d.text;j=d.json()
+ assert j['horario_automatico'] is True and j['horarios_automaticos']==['09:00','12:00','19:00']
+ assert [p['canal'] for p in j['paginas']]==['Threads','Pinterest']
+ assert all(p['criadas']>=3 and len(p['horarios'])==p['criadas'] for p in j['paginas'])
+ from datetime import datetime
+ horas={datetime.fromisoformat(x['scheduled_at'].replace('Z','+00:00')).hour for x in j['items']}
+ assert horas<={12,15,22},horas  # 09/12/19 Fortaleza em UTC
+ assert all(x['campaign']=='Campanha teste massa' for x in j['items'])
+ assert any('Horário automático' in (x['detail'] or '') for x in j['log'])
+ html=c.get('/').text
+ for m in ('ENVIO EM MASSA','Campo do envio em massa','Horário automático — 09:00, 12:00 e 19:00',
+           'Páginas onde foi anunciado','verDivulgacoes','Gerando envio em massa'):
+  assert m in html,m

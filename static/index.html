@@ -101,7 +101,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.1</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.2</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -120,7 +120,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.1</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.2</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -799,11 +799,12 @@ function resumoEnvioHtml(r){r=r||{};return `<div class="envio-resumo">
  <p><small><b>Como saber se foi?</b> Só conta como <b>✅ Enviado</b> quando a rede confirma ou você toca em <b>Já compartilhei</b>. Na fila ou falta compartilhar = <b>ainda não foi</b>.</small></p>`}
 function logEnvioHtml(log){return (log&&log.length)?`<details><summary>🧾 Ver log (${log.length})</summary><ul class="log-envio">${log.map(x=>`<li>${x.created_at?new Date(x.created_at).toLocaleString('pt-BR'):''} — <b>${esc(x.action)}</b> · ${esc(x.title||'')} · ${esc(x.channel||'')} ${x.detail?'— '+esc(x.detail):''}</li>`).join('')}</ul></details>`:''}
 async function vDivulgar(){let ofs=[],resumo={},log=[];try{ofs=(await api('/api/produtos')).items}catch(e){}try{const pp=await api('/api/publicacoes');resumo=pp.resumo||{};log=pp.log||[]}catch(e){}
- $('view').innerHTML=`<div class="card" style="border:2px solid #f97316"><h2 style="margin-top:0">🚀 Divulgar TODOS de uma vez</h2>
- <p>Um toque gera os anúncios dos <b>${ofs.length} produto(s)</b> e coloca na fila, sem repetir quem já está nela.</p>${resumoEnvioHtml(resumo)}
+ $('view').innerHTML=`<div class="card" style="border:2px solid #f97316"><h2 style="margin-top:0">📣 ENVIO EM MASSA — Divulgar TODOS de uma vez</h2>
+ <p>Um toque gera os anúncios dos <b>${ofs.length} produto(s)</b> e coloca na fila, sem repetir quem já está nela. Depois aparece <b>em quais páginas foi anunciado</b>, com horário e log — toque numa página para ver as divulgações dela.</p>${resumoEnvioHtml(resumo)}
  <label>📲 Para quais plataformas mandar? (marque as que quiser)</label>${canaisCheck('todos')}
- <label>Um anúncio a cada</label><select id="todos_intervalo"><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60" selected>1 hora</option><option value="120">2 horas</option><option value="180">3 horas</option></select>
- <label>Começar em (vazio = agora)</label><input id="todos_when" type="datetime-local">
+ <label>Campo do envio em massa — nome da campanha</label><input id="todos_campanha" value="Divulgação em massa">
+ <label>Horário do envio</label><select id="todos_intervalo"><option value="auto" selected>⏰ Horário automático — 09:00, 12:00 e 19:00</option><option value="15">Um anúncio a cada 15 minutos</option><option value="30">Um anúncio a cada 30 minutos</option><option value="60">Um anúncio a cada 1 hora</option><option value="120">Um anúncio a cada 2 horas</option><option value="180">Um anúncio a cada 3 horas</option></select>
+ <label>Começar em (vazio = agora; no automático entra no próximo horário 09:00/12:00/19:00)</label><input id="todos_when" type="datetime-local">
  <button onclick="divulgarTodos()" style="font-size:18px;padding:16px 22px;width:100%">🚀 GERAR ANÚNCIOS DE TODOS E AGENDAR</button>
  <div id="todos_result"></div></div>
  <div class="card"><details><summary style="font-size:18px;font-weight:800;cursor:pointer">📣 Só um produto (opcional)</summary>
@@ -818,13 +819,26 @@ async function vDivulgar(){let ofs=[],resumo={},log=[];try{ofs=(await api('/api/
  <button class="navy" onclick="criarPublicacao('agendada')">🗓️ Agendar publicação</button>
  <button class="sec" onclick="go('ia')">🤖 Criar anúncio automaticamente</button></div>
  <div id="pub_result"></div></details></div><div class="card"><h2 style="margin-top:0">🧾 Log de envio</h2>${logEnvioHtml(log)||'<p>Nenhum envio registrado ainda.</p>'}</div>`}
-async function divulgarTodos(){const btn=event?.target;if(btn){btn.disabled=true;btn.textContent='⏳ Gerando...'}if($('todos_result'))$('todos_result').innerHTML='<p><span class="bolinha-gerando"></span><b>Gerando anúncios e colocando na fila...</b></p>'
- try{if(!canaisMarcados('todos').length){toast('Marque pelo menos uma plataforma');return}const when=$('todos_when').value;
+let filtroDivulgacao='';
+function verDivulgacoes(canal){filtroDivulgacao=canal||'';go('agendamentos')}
+async function divulgarTodos(){const btn=event?.target;const marcados=canaisMarcados('todos');
+ if(btn){btn.disabled=true;btn.textContent='⏳ Gerando envio em massa...'}
+ if($('todos_result'))$('todos_result').innerHTML=`<p style="font-size:18px"><span class="bolinha-gerando" style="width:34px;height:34px;border-width:6px"></span><b>Gerando envio em massa para ${marcados.length} página(s): ${marcados.join(', ')}...</b></p>`
+ try{if(!marcados.length){toast('Marque pelo menos uma plataforma');return}const when=$('todos_when').value;const auto=$('todos_intervalo').value==='auto';
  const d=await api('/api/publicacoes/divulgar-todos',{method:'POST',body:JSON.stringify({
- channels:canaisMarcados('todos'),channel:canaisMarcados('todos')[0]||'Instagram',interval_minutes:Number($('todos_intervalo').value),
+ channels:marcados,channel:marcados[0]||'Instagram',interval_minutes:auto?180:Number($('todos_intervalo').value),
+ horario_automatico:auto?1:0,campaign:$('todos_campanha')?.value||'Divulgação em massa',
  scheduled_at:when?new Date(when).toISOString():''})});
  $('todos_result').innerHTML=`<div class="resultado-envio ${d.criadas?'fila':'ok'}"><b>${d.criadas?'🟡':'✅'} ${esc(d.resultado_envio||'')}</b>
- <p>${d.ja_na_fila?d.ja_na_fila+' já estava(m) na fila e não repetiu.':''}</p>${resumoEnvioHtml(d.resumo_fila)}</div>
+ <p>${d.ja_na_fila?d.ja_na_fila+' já estava(m) na fila e não repetiu.':''}${d.horario_automatico?' ⏰ Horário automático: '+(d.horarios_automaticos||[]).join(', ')+'.':''}</p>${resumoEnvioHtml(d.resumo_fila)}</div>
+ <h3>📄 Páginas onde foi anunciado — toque para ver as divulgações</h3>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+ ${(d.paginas||[]).map(pg=>`<button type="button" class="kpi" style="text-align:left" onclick="verDivulgacoes('${esc(pg.canal)}')" aria-label="Ver divulgações de ${esc(pg.canal)}">
+ <span>${SOCIAL_ICONS[pg.canal]||'📄'} <b>${esc(pg.canal)}</b></span>
+ <b style="font-size:19px">${pg.criadas} anúncio(s)${pg.ja_na_fila?' · '+pg.ja_na_fila+' já na fila':''}</b>
+ <span>${pg.rede_conectada?'🟢 Rede conectada — posta sozinha no horário':'🟠 Sem conexão oficial — falta compartilhar'}</span>
+ <span style="display:block;margin-top:4px"><small>⏰ ${(pg.horarios||[]).slice(0,4).map(h=>new Date(h).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})).join(' · ')||'sem horário novo'}</small></span>
+ <span class="ver">Ver divulgações de ${esc(pg.canal)} ›</span></button>`).join('')}</div>
  ${(d.items||[]).map(r=>`<details><summary>${esc(r.rotulo||r.status)} — <b>${esc(r.title)}</b> · ${esc(r.channel)} ${r.scheduled_at?'· '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</summary><p>${esc(r.resultado||'')} ${esc(r.proximo_passo||'')}</p><p style="white-space:pre-wrap">${esc(r.content)}</p></details>`).join('')}
  ${logEnvioHtml(d.log)}
  <button class="navy" onclick="go('agendamentos')">🗓️ Ver fila e log</button>`;
@@ -838,9 +852,15 @@ async function criarPublicacao(status){if($('pub_result'))$('pub_result').innerH
  ${d.share_url?`<a href="${esc(d.share_url)}" target="_blank" rel="noopener"><button class="ok">Abrir compartilhamento manual</button></a>`:''}`;
  }catch(e){toast(e.message)}}
 async function vAgendamentos(){let items=[],resumo={},log=[];try{const d=await api('/api/publicacoes');items=d.items;resumo=d.resumo||{};log=d.log||[]}catch(e){toast(e.message)}
- $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🗓️ Fila de divulgação</h2>${resumoEnvioHtml(resumo)}
- <button onclick="go('divulgar')">🚀 Divulgar produtos</button></div>
- ${items.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.rotulo||r.status)}</h3>
+ const canais=[...new Set(items.map(r=>r.channel))];
+ if(filtroDivulgacao&&!canais.includes(filtroDivulgacao))filtroDivulgacao='';
+ const visiveis=filtroDivulgacao?items.filter(r=>r.channel===filtroDivulgacao):items;
+ const logVisivel=filtroDivulgacao?log.filter(x=>x.channel===filtroDivulgacao):log;
+ $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🗓️ Fila de divulgação${filtroDivulgacao?' — '+esc(filtroDivulgacao):''}</h2>${resumoEnvioHtml(resumo)}
+ <div class="bar" style="margin:8px 0"><button class="${filtroDivulgacao?'sec':'navy'} sm" onclick="verDivulgacoes('')">Todas as páginas (${items.length})</button>
+ ${canais.map(cn=>`<button class="${filtroDivulgacao===cn?'navy':'sec'} sm" onclick="verDivulgacoes('${esc(cn)}')">${SOCIAL_ICONS[cn]||'📄'} ${esc(cn)} (${items.filter(r=>r.channel===cn).length})</button>`).join('')}</div>
+ <button onclick="go('divulgar')">📣 Envio em massa</button></div>
+ ${visiveis.map(r=>`<div class="card"><h3 style="margin-top:0">${esc(r.rotulo||r.status)}</h3>
  <p><b>${esc(r.title)}</b> · ${esc(r.channel)}${r.scheduled_at?' · '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</p>
  <p>${esc(r.resultado||'')} <b>${esc(r.proximo_passo||'')}</b></p>
  <details><summary>Ver texto do anúncio</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>
@@ -849,7 +869,7 @@ async function vAgendamentos(){let items=[],resumo={},log=[];try{const d=await a
  ${['Facebook','Instagram'].includes(r.channel)?`<button class="ok sm" onclick="acaoPublicacao(${r.id},'publicar-agora')">🚀 Publicar automático agora</button>`:''}
  <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente')">✅ Já compartilhei</button>
  <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar')">Cancelar</button>`:''}</div></div>`).join('')||'<div class="card">Nenhum anúncio ainda.</div>'}
- <div class="card"><h2 style="margin-top:0">🧾 Log de envio</h2>${logEnvioHtml(log)||'<p>Nenhum registro ainda.</p>'}</div>`}
+ <div class="card"><h2 style="margin-top:0">🧾 Log de envio${filtroDivulgacao?' — '+esc(filtroDivulgacao):''}</h2>${logEnvioHtml(logVisivel)||'<p>Nenhum registro ainda.</p>'}</div>`}
 async function acaoPublicacao(id,acao){try{await api('/api/publicacoes/'+id+'/acao',{method:'POST',body:JSON.stringify({acao})});vAgendamentos()}catch(e){toast(e.message)}}
 async function vIA(){let ofs=[];try{ofs=(await api('/api/produtos')).items}catch(e){}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🤖 Inteligência artificial de anúncios</h2>

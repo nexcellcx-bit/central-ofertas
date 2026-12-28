@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.1"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.2"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3991,7 +3991,7 @@ class PublicationIn(BaseModel):
  offer_id:int;channel:str="Instagram";channels:list[str]=[];content:str="";media_url:str="";scheduled_at:str="";campaign:str="";status:str="rascunho"
 class AiIn(BaseModel):offer_id:int;channel:str="Instagram";tone:str="direto"
 class DivulgarTodosIn(BaseModel):
- channel:str="Instagram";channels:list[str]=[];interval_minutes:int=60;scheduled_at:str="";campaign:str="Divulgação em massa"
+ channel:str="Instagram";channels:list[str]=[];interval_minutes:int=60;scheduled_at:str="";campaign:str="Divulgação em massa";horario_automatico:int=0
 class AutomationIn(BaseModel):
  enabled:int=0;paused:int=0;marketplaces:list[str]=[];categories:list[str]=[];channels:list[str]=[]
  min_commission:float=0;per_day:int=3;times:list[str]=["09:00","15:00","19:00"];interval_minutes:int=180
@@ -4401,6 +4401,18 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
   return {**_pub_dict(criadas[0]),"canais":canais,"criadas":len(criadas),"items":[_pub_dict(r) for r in criadas],
   "share_url":_share_links(canais[0],criadas[0].content,f"{base}/ir/{o.id}"),
   "aviso":f"{len(criadas)} publicação(ões) criada(s) para: {', '.join(canais)}. Publicação automática só após conexão oficial aprovada; até lá use o compartilhamento manual assistido."}
+HORARIOS_AUTOMATICOS=[(9,0),(12,0),(19,0)]
+def _slots_horario_automatico(inicio,qtd=400):
+ """Horários automáticos de divulgação: 09:00, 12:00 e 19:00
+ (America/Fortaleza), a partir do início pedido, dia após dia."""
+ tz=ZoneInfo("America/Fortaleza");base=_aware(inicio).astimezone(tz)
+ slots=[];dia=base.date()
+ while len(slots)<qtd:
+  for hh,mm in HORARIOS_AUTOMATICOS:
+   slot=datetime(dia.year,dia.month,dia.day,hh,mm,tzinfo=tz)
+   if slot>=base:slots.append(slot.astimezone(timezone.utc))
+  dia=dia+timedelta(days=1)
+ return slots[:qtd]
 @app.post("/api/publicacoes/divulgar-todos",status_code=201)
 def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
  """Um toque: gera anúncio de TODOS os produtos ativos nas plataformas
@@ -4436,21 +4448,33 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
    pendentes={r.offer_id for r in s.query(Publication).filter(
     Publication.tenant_id==tid,Publication.channel==canal,
     Publication.status.in_(["agendada","aguardando aprovação","aguardando conexão","manual assistida"])).all()}
-   slot=inicio;feitas=0;ja=0
+   slot=inicio;feitas=0;ja=0;horarios_canal=[]
+   slots_auto=_slots_horario_automatico(inicio) if b.horario_automatico else []
+   idx_auto=0
    for o in ofertas:
     if o.id in pendentes:ja+=1;continue
-    while no_dia.get(slot.date(),0)>=por_dia:
-     slot=(slot+timedelta(days=1)).replace(hour=inicio.hour,minute=inicio.minute,second=0,microsecond=0)
+    if slots_auto:
+     slot=slots_auto[idx_auto]
+     while no_dia.get(slot.date(),0)>=por_dia:
+      idx_auto+=1;slot=slots_auto[idx_auto]
+    else:
+     while no_dia.get(slot.date(),0)>=por_dia:
+      slot=(slot+timedelta(days=1)).replace(hour=inicio.hour,minute=inicio.minute,second=0,microsecond=0)
     content=_anuncio_texto(o,canal)
     dedupe=hashlib.sha256(f"todos|{tid}|{o.id}|{canal}|{slot.isoformat()}".encode()).hexdigest()
     if s.query(Publication).filter_by(dedupe_key=dedupe).first():ja+=1;continue
     r=Publication(tenant_id=tid,offer_id=o.id,channel=canal,title=o.title,content=content,
      media_url=o.image_url,status=status,scheduled_at=slot,dedupe_key=dedupe,
      campaign=(b.campaign or "Divulgação em massa")[:160])
-    s.add(r);s.flush();_pub_log(s,r,"entrou na fila",_pub_estado(r)["resultado"]);criadas.append(r);feitas+=1
+    s.add(r);s.flush();_pub_log(s,r,"entrou na fila",_pub_estado(r)["resultado"]
+     +(" Horário automático 09:00/12:00/19:00." if b.horario_automatico else ""))
+    criadas.append(r);feitas+=1;horarios_canal.append(slot.isoformat())
     no_dia[slot.date()]=no_dia.get(slot.date(),0)+1
-    slot=slot+timedelta(minutes=intervalo)
-   resumo[canal]={"criadas":feitas,"ja_na_fila":ja,"status":status,"rede_conectada":conectado}
+    if slots_auto:idx_auto+=1
+    else:slot=slot+timedelta(minutes=intervalo)
+   resumo[canal]={"criadas":feitas,"ja_na_fila":ja,"status":status,
+    "rede_conectada":conectado,"horarios":horarios_canal,
+    "primeiro_horario":horarios_canal[0] if horarios_canal else None}
    ja_na_fila+=ja
   _audit(s,p,"divulgar todos",f"{','.join(canais)}/{len(criadas)}/{ja_na_fila}")
   todas=s.query(Publication).filter_by(tenant_id=tid).all();resumo_fila=_pub_resumo(todas)
@@ -4459,6 +4483,11 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
   return {"ok":True,"canal":canais[0],"canais":canais,"total_produtos":len(ofertas),
    "criadas":len(criadas),"ja_na_fila":ja_na_fila,"intervalo_minutos":intervalo,
    "limite_dia_plano":por_dia,"resumo":resumo,
+   "horario_automatico":bool(b.horario_automatico),
+   "horarios_automaticos":["09:00","12:00","19:00"] if b.horario_automatico else [],
+   "paginas":[{"canal":c,"criadas":resumo[c]["criadas"],"ja_na_fila":resumo[c]["ja_na_fila"],
+    "status":resumo[c]["status"],"rede_conectada":resumo[c]["rede_conectada"],
+    "horarios":resumo[c]["horarios"]} for c in canais],
    "status":resumo[canais[0]]["status"],"rede_conectada":resumo[canais[0]]["rede_conectada"],
    "items":[_pub_dict(r) for r in criadas],"resumo_fila":resumo_fila,"log":[_log_dict(x) for x in logs],
    "resultado_envio":(f"{len(criadas)} anúncio(s) entraram na fila. Ainda NÃO foram enviados: "
