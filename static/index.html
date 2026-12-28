@@ -117,7 +117,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.5</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.6</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -141,7 +141,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.5</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.6</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -308,7 +308,7 @@ async function vOfertas(){let ofs=[];try{ofs=(await api('/api/ofertas')).items}c
   <label><input type="checkbox" id="o_featured" style="width:auto"> ⭐ Destaque</label>
   <label><input type="checkbox" id="o_flash" style="width:auto"> ⚡ Oferta relâmpago</label><br>
   <button onclick="addOffer()" style="margin-top:10px">💾 Salvar na vitrine</button></div>
- <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>
+ <div class="grid">${ofs.map(o=>`<article class="offer"><span class="tag">${esc(o.marketplace)}</span>${o.divulgavel===false?'<p style="color:#b91c1c">Revisar link de afiliado ou disponibilidade</p>':''}
    <h3>${esc(o.title)}</h3>${o.old_price?`<div class="old">${brl(o.old_price)}</div>`:''}<div class="price">${brl(o.price)}</div>
    <p>${num(o.clicks)} clique(s) · grupo ${esc(o.group_key||'—')}</p>
    <button class="sec sm" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar</button>
@@ -719,7 +719,7 @@ async function vMarketAuto(){let d={items:[]};try{d=await api('/api/marketplaces
  ${r.manual?`<button onclick="go('ofertas')">🏷️ Colar link oficial em Minhas ofertas</button>`:''}</div>
  ${r.manual?'':`
  ${r.campos.map(c=>`<label>${esc(c[1])} (cole só aqui dentro)</label><div class="eye"><input id="ma_${i}_${c[0]}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado — cole só para trocar':esc(c[1])}"><button type="button" onclick="toggleEyeId('ma_${i}_${c[0]}')">👁️</button></div>`).join('')}
- <div class="bar"><button onclick="salvarCredAuto(${i},'${esc(r.marketplace)}',${JSON.stringify(r.campos.map(c=>c[0]))})">💾 Salvar credenciais cifradas</button>
+ <div class="bar"><button onclick="salvarCredAuto(${i},'${esc(r.marketplace)}',${esc(JSON.stringify(r.campos.map(c=>c[0])))})">💾 Salvar credenciais cifradas</button>
  <button class="sec" onclick="testarAuto('${esc(r.marketplace)}')">🔌 Testar conexão real</button>
  <button class="ok" onclick="sincronizarAuto('${esc(r.marketplace)}')">⟳ Importar / sincronizar agora</button></div>
  <h4>Automação e filtros</h4>
@@ -754,16 +754,17 @@ async function salvarCredAuto(i,m,campos){const body={campos:{}};campos.forEach(
 async function testarAuto(m){toast('Testando na API oficial…');try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/testar',{method:'POST',body:'{}'});
  alert(d.mensagem);vMarketAuto()}catch(e){alert(e.message);vMarketAuto()}}
 async function sincronizarAuto(m){toast('Sincronizando com a API oficial…');try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/sincronizar',{method:'POST',body:'{}'});
- alert(`Sincronizado ✅ Criados: ${d.criados||0} · Atualizados: ${d.atualizados||0} · Ignorados: ${d.ignorados||0} · Expiradas: ${d.expiradas||0}\n${d.aviso||''}`);vMarketAuto()}catch(e){alert(e.message);vMarketAuto()}}
+ alert(`${d.parcial?'Sincronização parcial ⚠️':'Sincronizado ✅'} Criados: ${d.criados||0} · Atualizados: ${d.atualizados||0} · Ignorados: ${d.ignorados||0} · Expiradas: ${d.expiradas||0}\n${d.aviso||''}`);vMarketAuto()}catch(e){alert(e.message);vMarketAuto()}}
 async function salvarConfigAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/config',{method:'PUT',body:JSON.stringify({
  auto_sync:$('ma_sync_'+i).checked?1:0,interval_minutes:30,keyword:$('ma_kw_'+i).value,category_id:$('ma_catid_'+i).value,
  category_name:$('ma_cat_'+i).value,limit:Number($('ma_limit_'+i).value||50),min_price:dinheiro($('ma_minp_'+i).value),
  max_price:dinheiro($('ma_maxp_'+i).value),min_discount:dinheiro($('ma_mind_'+i).value),min_commission:dinheiro($('ma_minc_'+i).value)})});
- toast('✅ '+d.aviso)}catch(e){toast(e.message)}}
+ toast('✅ '+d.aviso);vMarketAuto()}catch(e){toast(e.message)}}
 async function gerarLinkAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/link',{method:'POST',body:JSON.stringify({
  url:$('ma_link_'+i).value.trim(),sub_ids:$('ma_sub_'+i).value.split(',').map(x=>x.trim()).filter(Boolean)})});
  $('ma_link_out_'+i).innerHTML=`<label>Seu link de afiliado</label><input readonly value="${esc(d.link)}" onclick="this.select()">
- <button class="sec sm" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(d.link)}');toast('Link copiado.')">📋 Copiar</button><p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
+ <button class="sec sm" onclick="copiarLinkAuto(this.previousElementSibling)">📋 Copiar</button><p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
+async function copiarLinkAuto(input){try{await navigator.clipboard.writeText(input.value);toast('Link copiado.')}catch(e){input.select();toast('Selecione e copie o link manualmente.')}}
 async function divulgarMelhoresAuto(i,m){try{const q=$('ma_quando_'+i).value;
  const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/divulgar-melhores',{method:'POST',body:JSON.stringify({
  channel:$('ma_canal_'+i).value,quantity:Number($('ma_qtd_'+i).value||3),scheduled_at:q?new Date(q).toISOString():''})});
@@ -875,7 +876,7 @@ async function loadProdutos(){const q=new URLSearchParams({q:$('pq2').value,mark
  min_rating:dinheiro($('prat').value),sort:$('ps2').value});
  try{const d=await api('/api/produtos?'+q);$('pgrid2').innerHTML=d.items.map(o=>`<article class="offer">
  ${o.image_url?`<img src="${esc(o.image_url)}" alt="">`:''}<span class="tag">${esc(o.marketplace)}</span>
- <span class="tag">${esc(o.stock_status)}</span><h3>${esc(o.title)}</h3><p>${esc(o.description||'')}</p>
+ <span class="tag">${esc(o.stock_status)}</span>${o.divulgavel===false?'<span class="tag" style="color:#b91c1c">Revisar link ou disponibilidade</span>':''}<h3>${esc(o.title)}</h3><p>${esc(o.description||'')}</p>
  <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
  <p>${o.discount?o.discount+'% OFF · ':''}${o.commission_rate?'comissão '+o.commission_rate+'% ('+brl(o.estimated_commission)+' estimada) · ':''}
  ${o.rating?'⭐ '+o.rating+' · ':''}${num(o.clicks)} clique(s)</p>

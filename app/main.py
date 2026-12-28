@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.5"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.6"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -24,12 +24,20 @@ if DB.startswith("sqlite"): (BASE/"dados").mkdir(exist_ok=True)
 SCHEMA=os.environ.get("DB_SCHEMA","central_ofertas")
 args={"options":f"-csearch_path={SCHEMA}"} if DB.startswith("postgresql") else {"check_same_thread":False}
 engine=create_engine(DB,pool_pre_ping=True,connect_args=args); Session=sessionmaker(bind=engine); Base=declarative_base()
-SECRET=os.environ.get("SECRET_KEY","dev-central-ofertas"); FERNET=Fernet(base64.urlsafe_b64encode(hashlib.sha256(SECRET.encode()).digest()))
+PRODUCAO=os.environ.get("RENDER","").lower() in ("true","1") or os.environ.get("APP_ENV","").lower()=="production"
+SECRET=os.environ.get("SECRET_KEY","").strip()
+if PRODUCAO and (len(SECRET)<32 or SECRET=="dev-central-ofertas"):
+ raise RuntimeError("Configure SECRET_KEY estável e forte no ambiente de produção antes de iniciar.")
+SECRET=SECRET or "dev-central-ofertas"
+FERNET=Fernet(base64.urlsafe_b64encode(hashlib.sha256(SECRET.encode()).digest()))
+def _senha_admin_forte(senha):
+ return len(senha)>=12 and any(c.isalpha() for c in senha) and any(c.isdigit() for c in senha) and senha.lower()!="admin123"
+
 MARKETS=["Mercado Livre","Shopee","Amazon","AliExpress","Magazine Luiza","Americanas","Awin","Hotmart","Eduzz","Monetizze","SHEIN","Casas Bahia","KaBuM!","Outro"]
 MARKET_INFO={
 "Mercado Livre":{"icone":"🟡","cadastro":"https://www.mercadolivre.com.br/afiliados","api":"Manual honesto: sem API pública de afiliado; link oficial + importação pelo link"},
 "Shopee":{"icone":"🟠","cadastro":"https://affiliate.shopee.com.br/","api":"Shopee Affiliate Open API GraphQL oficial — conecte em Marketplaces automáticos"},
-"Amazon":{"icone":"🟧","cadastro":"https://associados.amazon.com.br/","api":"PA-API 5 oficial mediante elegibilidade — conecte em Marketplaces automáticos"},
+"Amazon":{"icone":"🟧","cadastro":"https://associados.amazon.com.br/","api":"Amazon Creators API oficial — exige novas credenciais e elegibilidade"},
 "AliExpress":{"icone":"🔴","cadastro":"https://portals.aliexpress.com/","api":"AliExpress Affiliate API oficial — conecte em Marketplaces automáticos"},
 "Magazine Luiza":{"icone":"🔵","cadastro":"https://www.parceiromagalu.com.br/","api":"Manual honesto: sem API pública de afiliado; link oficial do Parceiro Magalu"},
 "Awin":{"icone":"🟣","cadastro":"https://www.awin.com/br/afiliados","api":"Awin Publisher API oficial — conecte em Marketplaces automáticos"},
@@ -246,7 +254,13 @@ def _migrar_colunas():
  return adicionadas
 MIGRACAO_250=_migrar_colunas()
 with Session() as s:
- if not s.query(User).filter_by(username="admin").first():s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(os.environ.get("ADMIN_PASSWORD","admin123")),role="Administrador",tenant_id=0))
+ admin=s.query(User).filter_by(username="admin").first()
+ senha_admin=os.environ.get("ADMIN_PASSWORD","")
+ if not admin and (not PRODUCAO or _senha_admin_forte(senha_admin)):
+  s.add(User(username="admin",company="IDEIA TECNOLOGIA",slug="ideia",password_hash=hp(senha_admin or "admin123"),role="Administrador",tenant_id=0))
+ elif admin and PRODUCAO and cp("admin123",admin.password_hash) and _senha_admin_forte(senha_admin):
+  admin.password_hash=hp(senha_admin)
+
  for k,v in [("planos",json.dumps({"basico":29.9,"profissional":59.9,"premium":119.9}))]:
   if not s.query(Setting).filter_by(key=k).first():s.add(Setting(key=k,value=v))
  for _o in s.query(Offer).all():
@@ -263,7 +277,7 @@ async def _erro_inesperado(request,exc):
  # Nunca devolve stack/segredo ao navegador; registra rota+tipo no log do
  # servidor para diagnostico e responde em portugues com codigo do incidente.
  incidente=secrets.token_hex(4)
- print(f"[erro500] incidente={incidente} rota={request.method} {request.url.path} tipo={type(exc).__name__}: {str(exc)[:300]}",flush=True)
+ print(f"[erro500] incidente={incidente} rota={request.method} {request.url.path} tipo={type(exc).__name__}",flush=True)
  return JSONResponse(status_code=500,content={"detail":f"Erro interno do servidor. Tente de novo; se continuar, informe o código {incidente}.","incidente":incidente})
 attempts=defaultdict(list)
 def _aware(dt):return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
@@ -283,6 +297,8 @@ def auth(h):
  with Session() as s:
   u=s.query(User).filter_by(username=p["sub"]).first()
   if not u or not u.active:raise HTTPException(403,"Acesso bloqueado. Fale com a IDEIA TECNOLOGIA.")
+  if PRODUCAO and u.role=="Administrador" and cp("admin123",u.password_hash):
+   raise HTTPException(403,"Administrador: configure uma senha forte no servidor.")
   p.update({"uid":u.id,"role":u.role or "Cliente","tenant_id":u.tenant_id or 0})
  return p
 def tenant(p):return 0 if p.get("role")=="Administrador" else int(p.get("tenant_id") or 0)
@@ -2432,7 +2448,7 @@ def login(b:Login,request:Request):
   ident=b.username.strip().lower()
   u=s.query(User).filter((User.username==ident)|((User.email==ident)&(User.email!=""))).first() if ident else None
   senha_ok=bool(u) and (cp(b.password,u.password_hash) or cp(b.password.strip(),u.password_hash))
-  if not u or not senha_ok:
+  if not u or not senha_ok or (PRODUCAO and u.role=="Administrador" and b.password.strip()=="admin123"):
    attempts[ip].append(agora);raise HTTPException(401,"Usuário ou senha incorretos.")
   if not u.active:raise HTTPException(403,"Acesso bloqueado. Fale com a IDEIA TECNOLOGIA.")
   if getattr(u,"mfa_enabled",0):
@@ -2496,14 +2512,14 @@ def _sanitizar_imagens(lista,image_url=""):
 def offer_dict(o,clicks=0):
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
- return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","divulgavel":_oferta_divulgavel(o),"external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str="",secao:str=""):
  with Session() as s:
   u=s.query(User).filter_by(slug=slug).first()
   if not u:raise HTTPException(404,"Loja não encontrada")
   tid=0 if u.role=="Administrador" else u.id
-  rows=s.query(Offer).filter_by(tenant_id=tid,active=1).all()
+  rows=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all() if _oferta_divulgavel(o)]
   if q:rows=[o for o in rows if q.lower() in (o.title+" "+o.description).lower()]
   if category:rows=[o for o in rows if o.category==category]
   if marketplace:rows=[o for o in rows if o.marketplace==marketplace]
@@ -2516,13 +2532,13 @@ def vitrine(slug:str,q:str="",category:str="",marketplace:str="",secao:str=""):
 def comparador(slug:str,group_key:str):
  with Session() as s:
   u=s.query(User).filter_by(slug=slug).first();tid=0 if u and u.role=="Administrador" else (u.id if u else -1)
-  rows=s.query(Offer).filter_by(tenant_id=tid,group_key=group_key,active=1).all();rows.sort(key=lambda o:o.price+(o.freight or 0))
+  rows=[o for o in s.query(Offer).filter_by(tenant_id=tid,group_key=group_key,active=1).all() if _oferta_divulgavel(o)];rows.sort(key=lambda o:o.price+(o.freight or 0))
   return {"items":[offer_dict(o) for o in rows],"menor_preco":rows[0].price if rows else None,"menor_total_com_frete":round(rows[0].price+(rows[0].freight or 0),2) if rows else None}
 @app.get("/ir/{offer_id}")
 def ir(offer_id:int,origem:str="vitrine",campanha:str=""):
  with Session() as s:
   o=s.query(Offer).filter_by(id=offer_id,active=1).first()
-  if not o:raise HTTPException(404,"Oferta indisponível")
+  if not o or not _oferta_divulgavel(o):raise HTTPException(404,"Oferta indisponível ou link de afiliado pendente de revisão.")
   origem=re.sub(r"[^A-Za-z0-9 _.-]","",origem)[:80] or "vitrine";campanha=re.sub(r"[^A-Za-z0-9 _.-]","",campanha)[:160]
   s.add(Click(offer_id=o.id,tenant_id=o.tenant_id,origin=origem,campaign=campanha));s.commit();return RedirectResponse(o.affiliate_url)
 @app.post("/api/alerta/{offer_id}",status_code=201)
@@ -2812,7 +2828,7 @@ def salvar_integracao(b:IntegrationIn,authorization:str|None=Header(None)):
   r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=b.marketplace).first() or Integration(tenant_id=tenant(p),marketplace=b.marketplace)
   r.affiliate_id=b.affiliate_id
   if b.credentials:r.credentials_enc=FERNET.encrypt(b.credentials.encode()).decode()
-  r.status="credenciais salvas — aguardando validação oficial" if r.credentials_enc else "link manual"
+  r.status="aguardando validação oficial" if r.credentials_enc else "link manual"
   s.add(r);s.commit();return {"ok":True,"status":r.status}
 @app.get("/api/financeiro")
 def financeiro(authorization:str|None=Header(None)):
@@ -2898,12 +2914,13 @@ def _painel_afiliados(s,tid):
  fin=s.query(Finance).filter_by(tenant_id=tid,kind="comissao").all()
  items=[]
  for m,info in AFILIADOS_INFO.items():
-  ofs=[o for o in ofertas if o.marketplace==m]
+  ofs=[o for o in ofertas if o.marketplace==m and _oferta_divulgavel(o)]
   fs=[r for r in fin if r.marketplace==m]
   soma=lambda st:round(sum(float(r.amount or 0) for r in fs if r.status==st),2)
   r=rows.get(m);status=(r.status if r else "") or ""
-  if status=="conectado":semaforo,cadastro="verde","🟢 Conectado — API oficial testada"
-  elif ofs:semaforo,cadastro="verde","🟢 Afiliado ativo — link em uso na Central"
+  teste=_auto_status(s,tid,m) if m in AUTO_MARKETS else None
+  if teste and teste["semaforo"]=="verde":semaforo,cadastro="verde","🟢 API oficial testada — confirme vendas no portal"
+  elif ofs:semaforo,cadastro="amarelo","🟡 Link em uso — atribuição de afiliado não validada"
   elif r and r.credentials_enc:semaforo,cadastro="amarelo","🟡 Credenciais salvas — aguardando teste/aprovação"
   elif status and status!="não conectado":semaforo,cadastro="amarelo","🟡 "+status
   else:semaforo,cadastro="vermelho","🔴 Sem cadastro registrado na Central"
@@ -2941,7 +2958,7 @@ def painel_afiliados_status(marketplace:str,b:AfiliadoStatusIn,authorization:str
 def painel_afiliados_pagamento(b:PagamentoAfiliadoIn,authorization:str|None=Header(None)):
  p=auth(authorization)
  if b.marketplace not in AFILIADOS_INFO:raise HTTPException(400,"Plataforma inválida")
- if not b.amount or b.amount<=0:raise HTTPException(400,"Informe o valor que caiu na sua conta.")
+ if not math.isfinite(b.amount) or b.amount<=0:raise HTTPException(400,"Informe o valor que caiu na sua conta.")
  with Session() as s:
   r=Finance(tenant_id=tenant(p),kind="comissao",marketplace=b.marketplace,
    description=(b.description.strip() or f"Pagamento de comissão recebido — {b.marketplace}")[:240],
@@ -4246,7 +4263,8 @@ def integracoes_v2(authorization:str|None=Header(None)):
   for m in MARKETS:
    r=rows.get(m);status=(r.status or "não conectado") if r else "não conectado"
    cor="amarelo" if r and (r.credentials_enc or r.affiliate_id) else "vermelho"
-   if status=="conectado":cor="verde"
+   if m in AUTO_MARKETS:
+    auto=_auto_status(s,tenant(p),m);cor=auto["semaforo"];status=auto["status"]
    items.append({"marketplace":m,**MARKET_INFO[m],"affiliate_id":r.affiliate_id if r else "",
    "credenciais_salvas":bool(r and r.credentials_enc),"status":status,"semaforo":cor,
    "manual":"Sem API aprovada, cadastre o link oficial manualmente em Minhas ofertas.",
@@ -4266,7 +4284,7 @@ def testar_integracao(marketplace:str,authorization:str|None=Header(None)):
   r=s.query(Integration).filter_by(tenant_id=tenant(p),marketplace=marketplace).first()
   if not r or (not r.credentials_enc and not r.affiliate_id):
    return {"ok":False,"semaforo":"vermelho","status":"não conectado","mensagem":"Cadastre o ID/link oficial ou as credenciais oficiais primeiro."}
-  r.status="credenciais salvas — aguardando validação oficial" if r.credentials_enc else "link manual";r.last_test_at=now();r.last_error=""
+  r.status="aguardando validação oficial" if r.credentials_enc else "link manual";r.last_test_at=now();r.last_error=""
   _audit(s,p,"teste integração",marketplace);s.commit()
   return {"ok":False,"semaforo":"amarelo","status":r.status,
   "mensagem":"Não fingimos conexão: a validação depende da aprovação/API oficial deste parceiro. O link manual já pode ser usado."}
@@ -4400,6 +4418,8 @@ def _meta_caption(r):
 def _publicar_meta(s,r):
  """Publica de verdade via Graph API oficial. Só marca publicada com ID
  devolvido pela Meta; erro fica registrado sem fingir envio."""
+ o=s.query(Offer).filter_by(id=r.offer_id,tenant_id=r.tenant_id).first()
+ if not o or not _oferta_divulgavel(o):raise HTTPException(400,"Oferta indisponível ou link de afiliado pendente de revisão.")
  cred=_meta_cred(s,r.tenant_id)
  if not cred.get("page_access_token") or not cred.get("page_id"):
   raise HTTPException(400,"Facebook/Instagram sem credenciais Meta salvas. Abra Redes sociais e conecte no cartão azul.")
@@ -4529,7 +4549,7 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
  with Session() as s:
   o=s.query(Offer).filter_by(id=b.offer_id,tenant_id=tid,active=1).first()
-  if not o:raise HTTPException(404,"Produto não encontrado")
+  if not o or not _oferta_divulgavel(o):raise HTTPException(404,"Produto indisponível ou link de afiliado pendente de revisão.")
   when=None
   if b.scheduled_at:
    try:when=datetime.fromisoformat(b.scheduled_at.replace("Z","+00:00"))
@@ -4581,7 +4601,7 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
  intervalo=max(5,min(1440,b.interval_minutes))
  with Session() as s:
   ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all()
-   if (o.stock_status or "disponível") not in ("indisponível","expirada/indisponível")]
+   if _oferta_divulgavel(o)]
   ofertas.sort(key=lambda o:(-bool(o.featured),-(o.commission_rate or 0),
    -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),o.price,o.id))
   if not ofertas:raise HTTPException(400,"Nenhum produto ativo na vitrine. Cadastre/importe produtos primeiro.")
@@ -4714,19 +4734,20 @@ def piloto_put(b:AutomationIn,authorization:str|None=Header(None)):
   r.enabled=1 if b.enabled else 0;r.paused=1 if b.paused else 0;r.marketplaces=json.dumps(b.marketplaces)
   r.categories=json.dumps(b.categories);r.channels=json.dumps(b.channels);r.min_commission=max(0,b.min_commission)
   u=_user(s,p);r.per_day=max(1,min(b.per_day,PLAN_LIMITS[_plan_key(u)]["publicacoes_dia"]))
-  r.times=json.dumps([x for x in b.times if re.fullmatch(r"\d{2}:\d{2}",x)][:10] or ["09:00"])
+  r.times=json.dumps(sorted(set(x for x in b.times if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",x)))[:10] or ["09:00"])
   r.interval_minutes=max(15,b.interval_minutes);r.budget_limit=max(0,b.budget_limit)
   r.approval=b.approval if b.approval in ("manual","automatica") else "manual"
   s.add(r);_audit(s,p,"piloto automático",f"{r.enabled}/{r.paused}");s.commit();return {"ok":True}
 def _run_autopilot(s,tid,force=False):
  cfg=s.query(Automation).filter_by(tenant_id=tid).first()
  if not cfg or not cfg.enabled or cfg.paused:return {"criadas":0,"motivo":"desligado ou pausado"}
- today=now().date();created=0
- existing=s.query(Publication).filter(Publication.tenant_id==tid,Publication.created_at>=datetime(today.year,today.month,today.day,tzinfo=timezone.utc)).count()
+ tz=ZoneInfo("America/Fortaleza");today=now().astimezone(tz).date();created=0
+ inicio=datetime(today.year,today.month,today.day,tzinfo=tz).astimezone(timezone.utc)
+ existing=s.query(Publication).filter(Publication.tenant_id==tid,Publication.created_at>=inicio).count()
  offers=s.query(Offer).filter_by(tenant_id=tid,active=1).all()
  markets=_json_list(cfg.marketplaces);cats=_json_list(cfg.categories);channels=_json_list(cfg.channels) or ["WhatsApp Business"]
  offers=[o for o in offers if (not markets or o.marketplace in markets) and (not cats or o.category in cats)
- and (o.commission_rate or 0)>=cfg.min_commission and (o.stock_status or "disponível")!="indisponível"]
+ and (o.commission_rate or 0)>=(cfg.min_commission or 0) and _oferta_divulgavel(o)]
  offers.sort(key=lambda o:(-bool(o.featured),-(o.commission_rate or 0),o.price))
  for o in offers:
   if existing+created>=cfg.per_day:break
@@ -4750,7 +4771,7 @@ def piloto_pausar(authorization:str|None=Header(None)):
  with Session() as s:
   cfg=s.query(Automation).filter_by(tenant_id=tid).first() or Automation(tenant_id=tid)
   cfg.paused=1;s.add(cfg)
-  n=s.query(Publication).filter(Publication.tenant_id==tid,Publication.status.in_(["agendada","aguardando conexão"])).update({"status":"pausada"},synchronize_session=False)
+  n=s.query(Publication).filter(Publication.tenant_id==tid,Publication.status.in_(["agendada","aguardando conexão","erro"])).update({"status":"pausada"},synchronize_session=False)
   _audit(s,p,"pausar automações",n);s.commit();return {"ok":True,"publicacoes_pausadas":n}
 @app.get("/api/campanhas")
 def campanhas_get(authorization:str|None=Header(None)):
@@ -4968,7 +4989,10 @@ def _diagnostico(s,p):
   except Exception as e:item(rota,"vermelho",f"erro ao executar: {type(e).__name__}")
  for m in MARKETS:
   r=s.query(Integration).filter_by(tenant_id=tid,marketplace=m).first()
-  if r and r.status=="conectado":item(f"Marketplace {m}","verde","",r.last_test_at)
+  if m in AUTO_MARKETS:
+   auto_status=_auto_status(s,tid,m)
+   item(f"Marketplace {m}",auto_status["semaforo"],"" if auto_status["semaforo"]=="verde" else auto_status["status"],r.last_test_at if r else None)
+  elif r and r.status=="conectado" and r.last_test_at:item(f"Marketplace {m}","verde","",r.last_test_at)
   elif r and (r.credentials_enc or r.affiliate_id):
    item(f"Marketplace {m}","amarelo",r.last_error or "credencial/link salvo, aguardando validação oficial",r.last_test_at)
   elif m in ("Mercado Livre","Magazine Luiza"):
@@ -4980,10 +5004,12 @@ def _diagnostico(s,p):
   elif r and r.credentials_enc:item(f"Rede {x}","amarelo",r.last_error or "aguardando aprovação oficial do app",getattr(r,"last_test_at",None))
   else:item(f"Rede {x}","amarelo","sem conexão oficial; compartilhamento manual assistido disponível")
  auto=s.query(Automation).filter_by(tenant_id=tid).first()
- item("Piloto automático","verde" if auto and auto.enabled and not auto.paused else "amarelo",
-      "" if auto and auto.enabled and not auto.paused else "desligado ou pausado nesta conta",
+ item("Piloto automático","verde" if auto and auto.enabled and not auto.paused and auto.last_run else "amarelo",
+      ("aguardando primeira execução" if auto and auto.enabled and not auto.paused and not auto.last_run else "" if auto and auto.enabled and not auto.paused else "desligado ou pausado nesta conta"),
       auto.last_run if auto else None)
- item("Servidor sempre acordado","amarelo","plano gratuito do Render dorme; tarefas rodam ao acordar")
+ pendentes=sum(1 for o in s.query(Offer).filter_by(tenant_id=tid,active=1).all() if not _oferta_divulgavel(o))
+ if pendentes:item("Ofertas pendentes de revisão","amarelo",f"{pendentes} oferta(s) vencida(s), indisponível(is) ou com link de afiliado não rastreável")
+ item("Servidor sempre acordado","amarelo","plano gratuito do Render dorme; tarefas recuperadas ao acordar, sem garantia de horário")
  item("Backup automático externo","amarelo","backup manual em Configurações; externo depende de plano de produção")
  return {"versao":VERSAO,"verde":verde,"amarelo":amarelo,"vermelho":vermelho,"detalhes":detalhes,
  "migracao_250":MIGRACAO_250,
@@ -5030,10 +5056,10 @@ AUTO_MARKETS={
  "campos":[["app_key","App Key"],["app_secret","App Secret"],["tracking_id","Tracking ID (PID)"]],
  "capacidades":["Buscar produtos de afiliado com preço e comissão","Gerar link de promoção oficial","Sincronizar a cada 30 minutos"],
  "permissao":"Exige app aprovado no AliExpress Open Platform com permissão de afiliado. Sem aprovação, nada é simulado."},
-"Amazon":{"icone":"🟧","portal":"https://associados.amazon.com.br/","api":"Amazon Product Advertising API 5 (PA-API)",
- "campos":[["access_key","Access Key PA-API"],["secret_key","Secret Key PA-API"],["partner_tag","Partner Tag (ex.: sualoja-20)"]],
- "capacidades":["Buscar produtos com foto e preço (SearchItems)","Link já sai com sua Partner Tag","Sincronizar a cada 30 minutos"],
- "permissao":"A PA-API só libera após elegibilidade do Amazon Associados (vendas qualificadas recentes). Comissão não vem na API: fica sem inventar."},
+"Amazon":{"icone":"🟧","portal":"https://associados.amazon.com.br/","api":"Amazon Creators API (OAuth 2.0)",
+ "campos":[["credential_id","Credential ID (Creators API)"],["credential_secret","Credential Secret"],["credential_version","Versão (3.1, 3.2 ou 3.3)"],["partner_tag","Partner Tag Brasil"]],
+ "capacidades":["Buscar produtos, foto e preço (SearchItems / OffersV2)","Link oficial com sua Partner Tag","Sincronizar a cada 30 minutos"],
+ "permissao":"PA-API 5 foi descontinuada. Crie novas credenciais da Creators API no Amazon Associados; requer aprovação. Comissão não vem na API de catálogo."},
 "Awin":{"icone":"🟣","portal":"https://www.awin.com/br/afiliados","api":"Awin Publisher API oficial",
  "campos":[["publisher_id","Publisher ID"],["api_token","Token da API Awin"]],
  "capacidades":["Testar programas aprovados","Importar transações/comissões oficiais","Sincronizar a cada 30 minutos"],
@@ -5073,20 +5099,48 @@ def _http_json(url,method="GET",body=None,headers=None,timeout=25):
  try:
   with urlopen(req,timeout=timeout) as resp:
    raw=resp.read(3000000).decode("utf-8","replace")
-   return resp.status,(json.loads(raw) if raw.strip() else {})
+   try:return resp.status,(json.loads(raw) if raw.strip() else {})
+   except ValueError:raise HTTPException(502,"O parceiro retornou uma resposta inválida.")
  except HTTPError as e:
   raw=e.read(500000).decode("utf-8","replace") if e.fp else ""
   try:parsed=json.loads(raw) if raw.strip() else {}
   except Exception:parsed={"raw":raw[:500]}
   return e.code,parsed
 def _num(v):
- try:return float(str(v).replace("%","").replace(",","."))
+ try:
+  n=float(str(v).replace("%","").replace(",","."))
+  return n if math.isfinite(n) else 0.0
  except Exception:return 0.0
-def _comissao_pct(v):
- # Shopee devolve fração ("0.12") ou percentual ("12"); AliExpress "5.0%".
+def _comissao_pct(v,unidade="fracao"):
+ # Shopee commissionRate é fracionário; AliExpress commission_rate é percentual.
+ # O símbolo % sempre prevalece. 0,5% jamais pode virar 50%.
  n=_num(v)
- if 0<n<=1:n*=100
+ if not math.isfinite(n):return 0.0
+ if unidade=="fracao" and "%" not in str(v) and 0<n<=1:n*=100
  return round(min(max(n,0),100),2)
+def _url_parceiro(url,marketplace,afiliado=False,tag=""):
+ try:
+  p=urlparse(str(url or "").strip());host=(p.hostname or "").lower()
+  if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or not p.path:return False
+  if marketplace=="Shopee":
+   links={"s.shopee.com.br","shope.ee"}
+   return host in links if afiliado else host in links|{"shopee.com.br","www.shopee.com.br"}
+  if marketplace=="AliExpress":
+   links={"s.click.aliexpress.com","a.aliexpress.com"}
+   return host in links if afiliado else host in links|{"aliexpress.com","www.aliexpress.com","pt.aliexpress.com","m.aliexpress.com"}
+  if marketplace=="Amazon":
+   tags=parse_qs(p.query).get("tag",[])
+   return host in {"amazon.com.br","www.amazon.com.br"} and bool(tags and tags[0]) and (not tag or tags==[tag])
+ except (ValueError,TypeError):pass
+ return False
+def _oferta_divulgavel(o):
+ if not o.active or (o.stock_status or "") in ("indisponível","expirada/indisponível"):return False
+ if o.valid_until and _aware(o.valid_until)<=now():return False
+ # Ofertas manuais continuam disponíveis ao lojista. Importações oficiais
+ # antigas com link não rastreável ficam no cadastro, mas não são promovidas.
+ if (o.source or "") in ("Shopee API oficial","AliExpress API oficial","Amazon PA-API oficial","Amazon Creators API oficial"):
+  return _url_parceiro(o.affiliate_url,o.marketplace,afiliado=True)
+ return True
 def _upsert_oferta_auto(s,tid,marketplace,dados):
  ext=str(dados.get("external_id") or "")
  o=_oferta_existente(s,tid,marketplace,dados["affiliate_url"],ext)
@@ -5104,6 +5158,7 @@ def _upsert_financeiro_auto(s,tid,marketplace,ext,descricao,valor,status,produto
  r=s.query(Finance).filter_by(tenant_id=tid,dedupe_key=dedupe).first()
  novo=r is None
  if novo:r=Finance(tenant_id=tid,kind="comissao",marketplace=marketplace,dedupe_key=dedupe,external_id=str(ext)[:160])
+ if not novo and (r.status in ("aprovada","recebida","cancelada") and status=="pendente" or r.status=="recebida" and status=="aprovada"):return False
  r.description=str(descricao)[:240];r.amount=round(float(valor or 0),2);r.status=status
  r.source=f"{marketplace} API oficial";r.product=str(produto or "")[:240];s.add(r);s.flush()
  return novo
@@ -5143,8 +5198,10 @@ def _shopee_produtos(cred,cfg,limite):
   q="{ productOfferV2("+",".join(args)+") { nodes { itemId shopId productName imageUrl priceMin priceMax "
   q+="priceDiscountRate commissionRate sellerCommissionRate shopeeCommissionRate sales ratingStar shopName "
   q+="productLink offerLink productCatIds } pageInfo { page limit hasNextPage } } }"
-  data=_shopee_graphql(cred,q);conn=data.get("productOfferV2") or {}
-  lote=conn.get("nodes") or [];nodes.extend(lote)
+  data=_shopee_graphql(cred,q);conn=data.get("productOfferV2")
+  if not isinstance(conn,dict) or not isinstance(conn.get("nodes"),list) or not isinstance(conn.get("pageInfo"),dict):
+   raise HTTPException(502,"A Shopee não retornou uma lista de produtos válida.")
+  lote=conn["nodes"];nodes.extend(lote)
   if not (conn.get("pageInfo") or {}).get("hasNextPage") or not lote:completo=True;break
   page+=1;time.sleep(0.35)
  return nodes[:limite],completo
@@ -5154,11 +5211,11 @@ def _shopee_importar(s,tid,cred,cfg,limite=50):
  min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"))
  min_d=_num(cfg.get("min_discount"));min_c=_num(cfg.get("min_commission"))
  for n in nodes:
-  preco=_num(n.get("priceMin"));desconto=_num(n.get("priceDiscountRate"))
-  if desconto and desconto<=1:desconto*=100
+  preco=_num(n.get("priceMin"));desconto=_comissao_pct(n.get("priceDiscountRate"),"fracao")
   comissao=_comissao_pct(n.get("commissionRate"))
-  link=str(n.get("offerLink") or n.get("productLink") or "")
-  if not n.get("productName") or preco<=0 or not link.startswith("http"):ignorados+=1;continue
+  link=str(n.get("offerLink") or "")
+  if not n.get("productName") or not math.isfinite(preco) or preco<=0 or not n.get("shopId") or not n.get("itemId"):ignorados+=1;continue
+  if not _url_parceiro(link,"Shopee",afiliado=True):ignorados+=1;continue
   if preco<min_p or (max_p and preco>max_p) or desconto<min_d or comissao<min_c:ignorados+=1;continue
   antigo=round(preco/(1-desconto/100),2) if 0<desconto<100 else 0
   ext=f"{n.get('shopId')}:{n.get('itemId')}";vistos.add(ext)
@@ -5170,24 +5227,23 @@ def _shopee_importar(s,tid,cred,cfg,limite=50):
    "affiliate_url":link,"commission_rate":comissao,"rating":round(_num(n.get("ratingStar")),1),
    "sales_count":int(n.get("sales") or 0),"stock_status":"disponível","external_id":ext,"source":"Shopee API oficial"})
   criados+=1 if novo else 0;atualizados+=0 if novo else 1
- expiradas=0
- if completo and not str(cfg.get("keyword") or "").strip():
-  # Sincronização completa sem busca: o que sumiu da API vira expirado.
-  for o in s.query(Offer).filter_by(tenant_id=tid,marketplace="Shopee",source="Shopee API oficial",active=1).all():
-   if o.external_id and o.external_id not in vistos:
-    o.stock_status="expirada/indisponível";o.active=0;expiradas+=1
- return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":expiradas,"recebidos":len(nodes)}
+ # A busca de catálogo não é uma prova de indisponibilidade. Preserva
+ # ofertas ausentes/filtradas; só vencimento explícito desativa oferta.
+ return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":0,"recebidos":len(nodes)}
+
 def _shopee_conversoes(s,tid,cred,dias=30):
  fim=int(time.time());inicio=fim-dias*86400;scroll="";criados=atualizados=0
  for _ in range(5):
   q=("{ conversionReport(purchaseTimeStart:%d,purchaseTimeEnd:%d,limit:100,scrollId:%s) "
      "{ nodes { checkoutId purchaseTime estimatedTotalCommission grossCommission cappedCommission "
      "totalBrandCommission } pageInfo { scrollId hasNextPage } } }")%(inicio,fim,_gql_str(scroll))
-  data=_shopee_graphql(cred,q);conn=data.get("conversionReport") or {}
+  data=_shopee_graphql(cred,q);conn=data.get("conversionReport")
+  if not isinstance(conn,dict) or not isinstance(conn.get("nodes"),list) or not isinstance(conn.get("pageInfo"),dict):
+   raise HTTPException(502,"A Shopee não retornou um relatório de conversões válido.")
   for n in conn.get("nodes") or []:
    ext=str(n.get("checkoutId") or "")
    if not ext:continue
-   valor=_num(n.get("estimatedTotalCommission") or n.get("grossCommission"))
+   valor=_num(n.get("estimatedTotalCommission") if n.get("estimatedTotalCommission") is not None else n.get("grossCommission"))
    novo=_upsert_financeiro_auto(s,tid,"Shopee",ext,
     "Comissão Shopee (conversionReport oficial; valor estimado até validação da Shopee)",valor,"pendente")
    criados+=1 if novo else 0;atualizados+=0 if novo else 1
@@ -5200,7 +5256,7 @@ def _shopee_link(cred,url,sub_ids):
  arg=f"originUrl:{_gql_str(url)}"+(f",subIds:{json.dumps(subs)}" if subs else "")
  data=_shopee_graphql(cred,"mutation { generateShortLink(input:{"+arg+"}) { shortLink } }")
  link=((data.get("generateShortLink") or {}).get("shortLink") or "")
- if not link:raise HTTPException(502,"A Shopee não devolveu o link curto. Confira se o link é de produto Shopee válido.")
+ if not _url_parceiro(link,"Shopee",afiliado=True):raise HTTPException(502,"A Shopee não devolveu um link de afiliado válido.")
  return link
 
 # ---------- AliExpress Affiliate API oficial ----------
@@ -5209,7 +5265,7 @@ def _ali_assinatura(secret,params):
  return hashlib.md5(f"{secret}{base}{secret}".encode()).hexdigest().upper()
 def _ali_chamada(cred,method,extra):
  app_key=str(cred.get("app_key") or "").strip();secret=str(cred.get("app_secret") or "").strip()
- if not app_key or not secret:raise HTTPException(400,"Cadastre App Key e App Secret do AliExpress Open Platform antes de conectar.")
+ if not app_key or not secret or not str(cred.get("tracking_id") or "").strip():raise HTTPException(400,"Cadastre App Key, App Secret e Tracking ID do AliExpress antes de conectar.")
  params={"app_key":app_key,"method":method,"format":"json","v":"2.0","sign_method":"md5",
   "timestamp":datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S"),**extra}
  params["sign"]=_ali_assinatura(secret,params)
@@ -5228,18 +5284,23 @@ def _ali_produtos(cred,cfg,limite):
  if cfg.get("category_id"):extra["category_ids"]=str(cfg["category_id"])
  data=_ali_chamada(cred,"aliexpress.affiliate.product.query",extra)
  resp=(data.get("aliexpress_affiliate_product_query_response") or {}).get("resp_result") or {}
- result=resp.get("result") or {}
+ if not isinstance(resp,dict) or not isinstance(resp.get("result"),dict) or str(resp.get("resp_code","200"))!="200":
+  raise HTTPException(502,"O AliExpress não retornou uma consulta válida de produtos. Confira a permissão e o Tracking ID.")
+ result=resp["result"]
  produtos=((result.get("products") or {}).get("product")) or []
  return produtos if isinstance(produtos,list) else [produtos]
 def _ali_importar(s,tid,cred,cfg,limite=50):
  produtos=_ali_produtos(cred,cfg,limite);criados=atualizados=ignorados=0
- min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"));min_c=_num(cfg.get("min_commission"))
+ min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"));min_c=_num(cfg.get("min_commission"));min_d=_num(cfg.get("min_discount"))
  for n in produtos:
   preco=_num(n.get("target_sale_price") or n.get("sale_price"))
-  comissao=_comissao_pct(n.get("commission_rate"))
-  link=str(n.get("promotion_link") or n.get("product_detail_url") or "")
-  if not n.get("product_title") or preco<=0 or not link.startswith("http"):ignorados+=1;continue
-  if preco<min_p or (max_p and preco>max_p) or comissao<min_c:ignorados+=1;continue
+  comissao=_comissao_pct(n.get("commission_rate"),"percentual")
+  link=str(n.get("promotion_link") or "")
+  if not n.get("product_title") or not math.isfinite(preco) or preco<=0 or not n.get("product_id"):ignorados+=1;continue
+  if not _url_parceiro(link,"AliExpress",afiliado=True):ignorados+=1;continue
+  antigo=_num(n.get("target_original_price") or n.get("original_price"))
+  desconto=(1-preco/antigo)*100 if antigo>preco else 0
+  if preco<min_p or (max_p and preco>max_p) or comissao<min_c or desconto<min_d:ignorados+=1;continue
   _,novo=_upsert_oferta_auto(s,tid,"AliExpress",{
    "title":str(n["product_title"])[:240],"description":"Oferta oficial AliExpress Affiliate",
    "category":str(n.get("first_level_category_name") or cfg.get("category_name") or "AliExpress")[:100],
@@ -5257,60 +5318,56 @@ def _ali_link(cred,url):
  links=(((resp.get("result") or {}).get("promotion_links") or {}).get("promotion_link")) or []
  if isinstance(links,dict):links=[links]
  link=str((links[0] or {}).get("promotion_link") or "") if links else ""
- if not link:raise HTTPException(502,"O AliExpress não devolveu o link de promoção. Confira o link e o Tracking ID.")
+ if not _url_parceiro(link,"AliExpress",afiliado=True):raise HTTPException(502,"O AliExpress não devolveu um link de promoção válido. Confira o Tracking ID.")
  return link
-# ---------- Amazon Product Advertising API 5 ----------
+# ---------- Amazon Creators API: OAuth 2.0 e OffersV2 ----------
+# Referência: https://affiliate-program.amazon.com/creatorsapi/docs/en-us/get-started/using-curl
 def _amazon_busca(cred,cfg,limite):
- access=str(cred.get("access_key") or "").strip();secret=str(cred.get("secret_key") or "").strip()
- tag=str(cred.get("partner_tag") or "").strip()
- if not access or not secret or not tag:
-  raise HTTPException(400,"Cadastre Access Key, Secret Key e Partner Tag da PA-API antes de conectar.")
- host="webservices.amazon.com.br";path="/paapi5/searchitems";region="us-east-1";service="ProductAdvertisingAPI"
- body=json.dumps({"PartnerTag":tag,"PartnerType":"Associates","Marketplace":"www.amazon.com.br",
-  "Keywords":str(cfg.get("keyword") or "ofertas"),"ItemCount":min(10,limite),
-  "Resources":["Images.Primary.Large","ItemInfo.Title","Offers.Listings.Price",
-   "Offers.Listings.SavingBasis","Offers.Listings.Availability.Message"]},separators=(",",":"))
- amz_date=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ");date_stamp=amz_date[:8]
- headers={"content-encoding":"amz-1.0","content-type":"application/json; charset=utf-8","host":host,
-  "x-amz-date":amz_date,"x-amz-target":"com.amazon.paapi5.v1.ProductAdvertisingAPIv1.SearchItems"}
- signed=";".join(sorted(headers));canon_headers="".join(f"{k}:{headers[k]}\n" for k in sorted(headers))
- canon=f"POST\n{path}\n\n{canon_headers}\n{signed}\n{hashlib.sha256(body.encode()).hexdigest()}"
- scope=f"{date_stamp}/{region}/{service}/aws4_request"
- to_sign=f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canon.encode()).hexdigest()}"
- def hm(key,msg):return hmac.new(key,msg.encode(),hashlib.sha256).digest()
- k=hm(hm(hm(hm(("AWS4"+secret).encode(),date_stamp),region),service),"aws4_request")
- assinatura=hmac.new(k,to_sign.encode(),hashlib.sha256).hexdigest()
- headers["Authorization"]=(f"AWS4-HMAC-SHA256 Credential={access}/{scope}, "
-  f"SignedHeaders={signed}, Signature={assinatura}")
- try:status,data=_http_json(f"https://{host}{path}","POST",body,headers)
- except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a PA-API da Amazon agora: {e}")
- if status>=400 or (isinstance(data,dict) and data.get("Errors")):
-  erros=(data.get("Errors") or [{}]) if isinstance(data,dict) else [{}]
-  raise HTTPException(502,"A Amazon recusou a chamada: "+
-   str(erros[0].get("Message") or f"HTTP {status}")[:300]+
-   " Confira credenciais, Partner Tag e elegibilidade da PA-API.")
- return (((data.get("SearchResult") or {}).get("Items")) or []) if isinstance(data,dict) else []
+ cid=str(cred.get("credential_id") or "").strip();secret=str(cred.get("credential_secret") or "").strip()
+ version=str(cred.get("credential_version") or "").strip();tag=str(cred.get("partner_tag") or "").strip()
+ endpoints={"3.1":"https://api.amazon.com/auth/o2/token","3.2":"https://api.amazon.co.uk/auth/o2/token","3.3":"https://api.amazon.co.jp/auth/o2/token"}
+ if not cid or not secret or not tag or version not in endpoints:
+  raise HTTPException(400,"Cadastre novas credenciais Creators API: Credential ID, Credential Secret, versão 3.1/3.2/3.3 e Partner Tag Brasil. PA-API 5 não é mais suportada.")
+ try:
+  status,data=_http_json(endpoints[version],"POST",{"grant_type":"client_credentials","client_id":cid,"client_secret":secret,"scope":"creatorsapi::default"},{"Content-Type":"application/json"})
+  token=data.get("access_token") if isinstance(data,dict) else None
+  if status>=400 or not token:raise HTTPException(502,"A Amazon recusou a autenticação Creators API. Confira ID, Secret e versão.")
+  status,data=_http_json("https://creatorsapi.amazon/catalog/v1/searchItems","POST",{
+   "marketplace":"www.amazon.com.br","partnerTag":tag,"keywords":str(cfg.get("keyword") or "ofertas"),
+   "itemCount":max(1,min(10,limite)),"resources":["images.primary.large","itemInfo.title","offersV2.listings.price","offersV2.listings.availability","offersV2.listings.isBuyBoxWinner"]},
+   {"Authorization":f"Bearer {token}","Content-Type":"application/json","x-marketplace":"www.amazon.com.br"})
+ except (URLError,TimeoutError,OSError,ValueError):raise HTTPException(502,"Não consegui consultar a Creators API da Amazon agora.")
+ if status>=400 or not isinstance(data,dict) or data.get("errors"):
+  raise HTTPException(502,f"A Creators API recusou a consulta (HTTP {status}). Confira elegibilidade e Partner Tag.")
+ result=data.get("searchResult")
+ if not isinstance(result,dict) or not isinstance(result.get("items"),list):
+  raise HTTPException(502,"A Creators API não retornou uma lista válida de produtos.")
+ return result["items"]
 def _amazon_importar(s,tid,cred,cfg,limite=10):
  itens=_amazon_busca(cred,cfg,limite);criados=atualizados=ignorados=0
- min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"))
+ min_p=_num(cfg.get("min_price"));max_p=_num(cfg.get("max_price"));min_d=_num(cfg.get("min_discount"))
+ if _num(cfg.get("min_commission"))>0:
+  return {"criados":0,"atualizados":0,"ignorados":len(itens),"expiradas":0,"recebidos":len(itens),"aviso":"Comissão não informada pela API de catálogo."}
  for n in itens:
-  titulo=(((n.get("ItemInfo") or {}).get("Title") or {}).get("DisplayValue") or "")
-  listings=((n.get("Offers") or {}).get("Listings")) or []
-  preco=_num(((listings[0].get("Price") or {}).get("Amount")) if listings else 0)
-  antigo=_num(((listings[0].get("SavingBasis") or {}).get("Amount")) if listings else 0)
-  imagem=((((n.get("Images") or {}).get("Primary") or {}).get("Large") or {}).get("URL") or "")
-  link=str(n.get("DetailPageURL") or "")
-  if not titulo or preco<=0 or not link.startswith("http"):ignorados+=1;continue
-  if preco<min_p or (max_p and preco>max_p):ignorados+=1;continue
+  titulo=(((n.get("itemInfo") or {}).get("title") or {}).get("displayValue") or "")
+  listings=((n.get("offersV2") or {}).get("listings")) or []
+  listing=next((x for x in listings if x.get("isBuyBoxWinner")),listings[0] if listings else {})
+  price=listing.get("price") or {};money=price.get("money") or {};base=((price.get("savingBasis") or {}).get("money") or {})
+  preco=_num(money.get("amount"));antigo=_num(base.get("amount")) if base.get("currency")=="BRL" else 0
+  imagem=((((n.get("images") or {}).get("primary") or {}).get("large") or {}).get("url") or "")
+  link=str(n.get("detailPageURL") or "");asin=str(n.get("asin") or "")
+  if not titulo or not asin or money.get("currency")!="BRL" or price.get("violatesMAP") or not math.isfinite(preco) or preco<=0 or not _url_parceiro(link,"Amazon",afiliado=True,tag=cred.get("partner_tag")):ignorados+=1;continue
+  desconto=(1-preco/antigo)*100 if antigo>preco else 0
+  if preco<min_p or (max_p and preco>max_p) or desconto<min_d:ignorados+=1;continue
   _,novo=_upsert_oferta_auto(s,tid,"Amazon",{
-   "title":str(titulo)[:240],"description":"Oferta oficial Amazon Associados (PA-API)",
+   "title":str(titulo)[:240],"description":"Oferta Amazon Associados (Creators API)",
    "category":str(cfg.get("category_name") or "Amazon")[:100],"price":round(preco,2),
    "old_price":round(antigo,2) if antigo>preco else 0,"image_url":str(imagem),"affiliate_url":link,
    "commission_rate":0,"rating":0,"sales_count":0,"stock_status":"disponível",
-   "external_id":str(n.get("ASIN") or ""),"source":"Amazon PA-API oficial"})
+   "external_id":asin,"source":"Amazon Creators API oficial"})
   criados+=1 if novo else 0;atualizados+=0 if novo else 1
  return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":0,"recebidos":len(itens),
-  "aviso":"A PA-API não informa comissão: ela fica em branco, sem inventar."}
+  "aviso":"Creators API não informa comissão: sem estimativas inventadas."}
 # ---------- Awin Publisher API ----------
 def _awin_chamada(cred,caminho):
  pub=str(cred.get("publisher_id") or "").strip();token_api=str(cred.get("api_token") or cred.get("token") or "").strip()
@@ -5332,7 +5389,9 @@ def _awin_sincronizar(s,tid,cred,dias=30):
  for t in transacoes if isinstance(transacoes,list) else []:
   ext=str(t.get("id") or t.get("transactionId") or "")
   if not ext:continue
-  valor=_num((t.get("commissionAmount") or {}).get("amount"))
+  moeda=t.get("commissionAmount") or {}
+  if moeda.get("currency") and moeda["currency"]!="BRL":continue
+  valor=_num(moeda.get("amount"))
   status_bruto=str(t.get("commissionStatus") or "").lower()
   status="aprovada" if status_bruto in ("approved","paid") else ("cancelada" if status_bruto in ("declined","cancelled","canceled") else "pendente")
   novo=_upsert_financeiro_auto(s,tid,"Awin",ext,
@@ -5367,8 +5426,11 @@ def _hotmart_sincronizar(s,tid,cred,dias=30):
   compra=item.get("purchase") or {};produto=(item.get("product") or {}).get("name") or ""
   ext=str(compra.get("transaction") or "")
   if not ext:continue
-  comissao=compra.get("commission") or {}
-  valor=_num(comissao.get("value") if isinstance(comissao,dict) else comissao)
+  comissao=compra.get("commission")
+  # Histórico de vendas nem sempre inclui a comissão individual do afiliado:
+  # não transformar ausência em uma comissão oficial de R$ 0.
+  if not isinstance(comissao,dict) or comissao.get("value") is None or comissao.get("currency_code",comissao.get("currency_value",""))!="BRL":continue
+  valor=_num(comissao["value"])
   bruto=str(compra.get("status") or "").upper()
   status="aprovada" if bruto in ("APPROVED","COMPLETE","COMPLETED") else (
    "cancelada" if bruto in ("CANCELED","CANCELLED","REFUNDED","CHARGEBACK") else "pendente")
@@ -5390,7 +5452,8 @@ def _auto_status(s,tid,marketplace):
  manual=not info["campos"]
  tem_cred=bool(cred) and all(str(cred.get(c[0]) or "").strip() for c in info["campos"])
  status=((r.status or "não conectado") if r else "não conectado")
- semaforo="amarelo" if manual else ("verde" if status=="conectado" else ("amarelo" if tem_cred else "vermelho"))
+ if marketplace=="Amazon" and not tem_cred and cred:status="migração Creators API pendente — gere novas credenciais"
+ semaforo="amarelo" if manual else ("verde" if tem_cred and r and r.last_test_at and status=="conectado" else ("amarelo" if tem_cred or cred else "vermelho"))
  logs=s.query(SyncLog).filter_by(tenant_id=tid,marketplace=marketplace).order_by(SyncLog.id.desc()).limit(10).all()
  return {"marketplace":marketplace,**info,"manual":manual,"credenciais_salvas":tem_cred,
   "status":("manual honesto — sem API pública de afiliado" if manual else status),"semaforo":semaforo,
@@ -5427,7 +5490,7 @@ def auto_credenciais(marketplace:str,b:CredAutoIn,authorization:str|None=Header(
   if faltando:raise HTTPException(400,"Faltou preencher: "+", ".join(faltando)+".")
   r=s.query(Integration).filter_by(tenant_id=tid,marketplace=marketplace).first() or Integration(tenant_id=tid,marketplace=marketplace)
   r.credentials_enc=FERNET.encrypt(json.dumps(atuais).encode()).decode()
-  r.status="credenciais salvas — aguardando teste oficial";r.last_error="";s.add(r)
+  r.status="credenciais salvas — aguardando teste";r.last_error="";s.add(r)
   _audit(s,p,"credenciais marketplace automático",marketplace);s.commit()
   return {"ok":True,"status":r.status,"semaforo":"amarelo",
    "aviso":"Credenciais cifradas só no servidor. Toque em Testar conexão para validar na API oficial."}
@@ -5453,7 +5516,7 @@ def _testar_auto(s,tid,marketplace):
  elif marketplace=="AliExpress":
   _ali_produtos(cred,{"keyword":"teste"},1);detalhe="aliexpress.affiliate.product.query respondeu na API oficial."
  elif marketplace=="Amazon":
-  _amazon_busca(cred,{"keyword":"teste"},1);detalhe="SearchItems da PA-API respondeu com sua Partner Tag."
+  _amazon_busca(cred,{"keyword":"teste"},1);detalhe="SearchItems da Creators API respondeu com sua Partner Tag."
  elif marketplace=="Awin":
   programas=_awin_chamada(cred,"/programmes?relationship=joined")
   detalhe=f"API Awin respondeu: {len(programas) if isinstance(programas,list) else 0} programa(s) aprovado(s)."
@@ -5469,10 +5532,13 @@ def auto_testar(marketplace:str,authorization:str|None=Header(None)):
  if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
  with Session() as s:
   try:detalhe=_testar_auto(s,tid,marketplace)
-  except HTTPException as e:
+  except Exception as e:
+   s.rollback();detalhe=str(e.detail)[:500] if isinstance(e,HTTPException) else "Resposta inválida do parceiro. Tente novamente."
    cred,r=_credenciais(s,tid,marketplace)
-   if r:r.status="erro na validação oficial";r.last_test_at=now();r.last_error=str(e.detail)[:500];s.add(r)
-   _log_sync(s,tid,marketplace,"teste de conexão","erro",str(e.detail));s.commit();raise
+   if r:r.status="erro na validação oficial";r.last_test_at=now();r.last_error=detalhe;s.add(r)
+   _log_sync(s,tid,marketplace,"teste de conexão","erro",detalhe);s.commit()
+   if isinstance(e,HTTPException):raise
+   raise HTTPException(502,detalhe)
   _audit(s,p,"teste marketplace automático",marketplace);s.commit()
   return {"ok":True,"semaforo":"verde","status":"conectado","mensagem":"✅ Conectado de verdade. "+detalhe}
 def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
@@ -5480,8 +5546,12 @@ def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
  limite=max(1,min(200,int(cfg.get("limit") or 50)))
  if marketplace=="Shopee":
   out=_shopee_importar(s,tid,cred,cfg,limite)
-  conv=_shopee_conversoes(s,tid,cred)
-  out["conversoes"]=conv
+  try:
+   with s.begin_nested():conv=_shopee_conversoes(s,tid,cred)
+   out["conversoes"]=conv
+  except HTTPException:
+   out["conversoes"]={"status":"erro","aviso":"Relatório de conversões não validado; confira permissão na Shopee."}
+   out["parcial"]=True
  elif marketplace=="AliExpress":out=_ali_importar(s,tid,cred,cfg,limite)
  elif marketplace=="Amazon":out=_amazon_importar(s,tid,cred,cfg,min(10,limite))
  elif marketplace=="Awin":
@@ -5489,10 +5559,12 @@ def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
  elif marketplace=="Hotmart":
   out=_hotmart_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
  else:raise HTTPException(400,f"{marketplace} é manual honesto: cole o link oficial no topo de Minhas ofertas.")
- if r:r.status="conectado";r.last_test_at=now();r.last_error="";s.add(r)
- row.last_sync_at=now();row.last_status="ok"
+ if r:
+  r.status="catálogo ok — conversões pendentes" if out.get("parcial") else "conectado"
+  r.last_test_at=now();r.last_error="Relatório de conversões não validado." if out.get("parcial") else "";s.add(r)
+ row.last_sync_at=now();row.last_status="parcial" if out.get("parcial") else "ok"
  row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)
- _log_sync(s,tid,marketplace,kind,"ok",json.dumps(out,ensure_ascii=False)[:900],
+ _log_sync(s,tid,marketplace,kind,row.last_status,json.dumps(out,ensure_ascii=False)[:900],
   out.get("criados",0),out.get("atualizados",0),out.get("ignorados",0),out.get("expiradas",0))
  return out
 @app.post("/api/marketplaces-auto/{marketplace}/sincronizar")
@@ -5501,19 +5573,25 @@ def auto_sincronizar(marketplace:str,authorization:str|None=Header(None)):
  if marketplace not in AUTO_MARKETS:raise HTTPException(400,"Marketplace inválido")
  with Session() as s:
   try:out=_sincronizar_auto(s,tid,marketplace,"sincronização manual")
-  except HTTPException as e:
+  except Exception as e:
+   s.rollback()
+   detalhe=str(e.detail)[:500] if isinstance(e,HTTPException) else "Falha interna na sincronização. Tente novamente."
    row,cfg=_config_auto(s,tid,marketplace);row.last_status="erro";row.last_sync_at=now();s.add(row)
-   _log_sync(s,tid,marketplace,"sincronização manual","erro",str(e.detail));s.commit();raise
+   cred,r=_credenciais(s,tid,marketplace)
+   if r:r.status="erro na sincronização oficial";r.last_error=detalhe;s.add(r)
+   _log_sync(s,tid,marketplace,"sincronização manual","erro",detalhe);s.commit()
+   if isinstance(e,HTTPException):raise
+   raise HTTPException(502,detalhe)
   _audit(s,p,"sincronizar marketplace",marketplace);s.commit()
-  return {"ok":True,"semaforo":"verde",**out,
-   "aviso":"Dados vindos da API oficial. Comissão pendente só vira aprovada após validação do parceiro."}
+  return {"ok":True,"semaforo":"amarelo" if out.get("parcial") else "verde",**out,
+   "aviso":"Catálogo sincronizado, mas conversões não validadas. Verifique a permissão do relatório." if out.get("parcial") else "Dados vindos da API oficial. Comissão pendente só vira aprovada após validação do parceiro."}
 @app.post("/api/marketplaces-auto/{marketplace}/link")
 def auto_link(marketplace:str,b:LinkAutoIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
  if marketplace not in ("Shopee","AliExpress"):
   raise HTTPException(400,"Geração automática de link está disponível na Shopee e no AliExpress. "
    "Nos demais, use o link oficial do painel do programa.")
- if not b.url.startswith(("https://","http://")):raise HTTPException(400,"Cole o link do produto.")
+ if not _url_parceiro(b.url,marketplace):raise HTTPException(400,"Cole um link HTTPS do marketplace selecionado.")
  with Session() as s:
   cred,r=_credenciais(s,tid,marketplace)
   link=_shopee_link(cred,b.url.strip(),b.sub_ids) if marketplace=="Shopee" else _ali_link(cred,b.url.strip())
@@ -5527,11 +5605,11 @@ def auto_resumo(marketplace:str,authorization:str|None=Header(None)):
   ofertas=s.query(Offer).filter_by(tenant_id=tid,marketplace=marketplace).all()
   fin=[x for x in _finance_rows(s,tid) if x.marketplace==marketplace and x.kind=="comissao"]
   def soma(status):return round(sum(float(x.amount or 0) for x in fin if x.status==status),2)
-  melhores=sorted([o for o in ofertas if o.active],key=lambda o:(-(o.commission_rate or 0),
+  melhores=sorted([o for o in ofertas if _oferta_divulgavel(o)],key=lambda o:(-(o.commission_rate or 0),
    -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))[:10]
-  return {"marketplace":marketplace,"ofertas_ativas":sum(1 for o in ofertas if o.active),
+  return {"marketplace":marketplace,"ofertas_ativas":sum(1 for o in ofertas if _oferta_divulgavel(o)),"ofertas_pendentes_revisao":sum(1 for o in ofertas if o.active and not _oferta_divulgavel(o)),
    "ofertas_expiradas":sum(1 for o in ofertas if not o.active or "expirada" in (o.stock_status or "")),
-   "cliques":s.query(Click).filter_by(tenant_id=tid).count(),
+   "cliques":s.query(Click).join(Offer,Click.offer_id==Offer.id).filter(Click.tenant_id==tid,Offer.tenant_id==tid,Offer.marketplace==marketplace).count(),
    "comissoes_pendentes":soma("pendente"),"comissoes_aprovadas":soma("aprovada"),
    "comissoes_recebidas":soma("recebida"),"comissoes_canceladas":soma("cancelada"),
    "conversoes_registradas":len(fin),
@@ -5544,7 +5622,7 @@ def auto_divulgar_melhores(marketplace:str,b:DivulgarMelhoresIn,authorization:st
  if b.channel not in SOCIALS:raise HTTPException(400,"Canal inválido")
  with Session() as s:
   ofertas=[o for o in s.query(Offer).filter_by(tenant_id=tid,marketplace=marketplace,active=1).all()
-   if (o.stock_status or "disponível")!="expirada/indisponível"]
+   if _oferta_divulgavel(o)]
   ofertas.sort(key=lambda o:(-(o.commission_rate or 0),
    -((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))
   when=None
@@ -5575,27 +5653,39 @@ def _rodar_sync_agendado(tid,marketplace):
   with Session() as s:
    try:_sincronizar_auto(s,tid,marketplace,"sincronização automática 30 min")
    except Exception as e:
+    s.rollback()
+    cred,r=_credenciais(s,tid,marketplace)
+    if r:r.status="erro na sincronização oficial";r.last_error=str(e.detail)[:500] if isinstance(e,HTTPException) else "Falha interna na sincronização.";s.add(r)
     row,cfg=_config_auto(s,tid,marketplace);row.last_status="erro";row.last_sync_at=now()
     row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)
     _log_sync(s,tid,marketplace,"sincronização automática 30 min","erro",
-     str(getattr(e,"detail",e))[:900])
+     str(e.detail)[:900] if isinstance(e,HTTPException) else "Falha interna na sincronização.")
    s.commit()
  finally:_sync_em_andamento.discard(chave)
 
+def _piloto_horario_pendente(cfg,instante=None):
+ instante=_aware(instante or now());local=instante.astimezone(ZoneInfo("America/Fortaleza"))
+ for hhmm in reversed(sorted(_json_list(cfg.times))):
+  if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",hhmm):continue
+  hh,mm=map(int,hhmm.split(":"))
+  slot=local.replace(hour=hh,minute=mm,second=0,microsecond=0)
+  if slot<=local:
+   return not cfg.last_run or _aware(cfg.last_run)<slot
+ return False
 def _scheduler():
+ # Testa filas imediatamente ao início do processo (retoma após suspensão).
  while True:
-  time.sleep(60)
   try:
    with Session() as s:
     for cfg in s.query(Automation).filter_by(enabled=1,paused=0).all():
-     hhmm=datetime.now(ZoneInfo("America/Fortaleza")).strftime("%H:%M")
-     if hhmm in _json_list(cfg.times):_run_autopilot(s,cfg.tenant_id)
+     if _piloto_horario_pendente(cfg):_run_autopilot(s,cfg.tenant_id)
     for cfg_auto in s.query(MarketplaceConfig).filter_by(auto_sync=1).all():
      if not cfg_auto.next_sync_at or _aware(cfg_auto.next_sync_at)<=now():
       threading.Thread(target=_rodar_sync_agendado,args=(cfg_auto.tenant_id,cfg_auto.marketplace),daemon=True).start()
     for oferta_vencida in s.query(Offer).filter(Offer.active==1,Offer.valid_until.isnot(None),Offer.valid_until<=now()).all():
      oferta_vencida.active=0;oferta_vencida.stock_status="expirada/indisponível"
     due=s.query(Publication).filter(Publication.status.in_(["agendada","aguardando conexão"]),Publication.scheduled_at<=now()).all()
+    due=[r for r in due if not r.next_retry_at or _aware(r.next_retry_at)<=now()]
     due+= [r for r in s.query(Publication).filter(Publication.status=="erro",Publication.next_retry_at.isnot(None),Publication.next_retry_at<=now()).all() if (r.attempts or 0)<3]
     for r in due:
      social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
@@ -5605,7 +5695,8 @@ def _scheduler():
       r.status="aguardando conexão";r.attempts=(r.attempts or 0)+1;r.next_retry_at=now()+timedelta(hours=1)
       r.error="Fila persistente recuperada após reinício. Conexão oficial ainda não aprovada; use compartilhamento manual assistido."
     s.commit()
-  except Exception:pass
+  except Exception as e:print(f"[scheduler] falha: {type(e).__name__}",flush=True)
+  time.sleep(60)
 if os.environ.get("DISABLE_SCHEDULER")!="1":
  threading.Thread(target=_scheduler,daemon=True,name="central-scheduler").start()
 
