@@ -20,7 +20,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.2'
+ assert c.get('/health').json()['versao']=='2.7.3'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -30,7 +30,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.2'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.3'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -638,7 +638,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.2'
+ diag=diag.json();assert diag['versao']=='2.7.3'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -653,7 +653,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.2'
+ assert c.get('/health').json()['versao']=='2.7.3'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -760,4 +760,28 @@ def test_272_envio_massa_horario_automatico_paginas_log():
  html=c.get('/').text
  for m in ('ENVIO EM MASSA','Campo do envio em massa','Horário automático — 09:00, 12:00 e 19:00',
            'Páginas onde foi anunciado','verDivulgacoes','Gerando envio em massa'):
+  assert m in html,m
+
+def test_273_painel_eletronicos_promocoes_compre_seguro():
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ assert r.status_code==200,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ assert c.post('/api/ofertas',headers=h,json={'title':'Smartphone Galaxy Teste 256GB','category':'Eletrônicos',
+  'price':1499.90,'old_price':2199.90,'marketplace':'Mercado Livre','commission_rate':8,
+  'affiliate_url':'https://meli.la/eletronico-teste'}).status_code==201
+ assert c.post('/api/ofertas',headers=h,json={'title':'Jogo de Panelas Teste','category':'Casa',
+  'price':289.99,'old_price':899.99,'marketplace':'Mercado Livre','commission_rate':12,
+  'affiliate_url':'https://meli.la/panela-teste-273'}).status_code==201
+ slug=c.get('/api/me',headers=h).json()['slug']
+ v=c.get(f'/api/vitrine/{slug}?secao=eletronicos').json()
+ titulos=[o['title'] for o in v['ofertas']]
+ assert 'Smartphone Galaxy Teste 256GB' in titulos and 'Jogo de Panelas Teste' not in titulos
+ elet=[o for o in v['ofertas'] if o['title'].startswith('Smartphone')][0]
+ assert elet['eletronico'] is True and elet['promocao'] is True and elet['discount']>0
+ assert 'Compre seguro' in elet['compra_segura'] and 'Mercado Livre' in elet['compra_segura']
+ assert v['total_eletronicos']>=1 and v['total_promocoes']>=2
+ vp=c.get(f'/api/vitrine/{slug}?secao=promocoes').json()
+ assert {'Smartphone Galaxy Teste 256GB','Jogo de Panelas Teste'} <= {o['title'] for o in vp['ofertas']}
+ html=c.get('/').text
+ for m in ('📱 Eletrônicos','Eletrônicos em promoção','Compre seguro','Comprar seguro no','abaEletronicos','secao=eletronicos','logoMarket'):
   assert m in html,m

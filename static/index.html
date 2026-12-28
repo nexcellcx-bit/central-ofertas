@@ -67,6 +67,14 @@ html[data-dark="1"] .platbar,html[data-dark="1"] .platgrid{background:#16233a}
 #chatJanela .cj-rodape{padding:10px;border-top:1px solid #dbe4f0;background:#fff}
 #chatJanela .cj-botoes{display:flex;gap:7px}#chatJanela .cj-botoes button{padding:11px 10px}
 html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{background:#16233a;color:#e5edf8}html[data-dark="1"] #chatWinMsgs{background:#0f1b2e}
+.eletro-banner{background:linear-gradient(135deg,#071a33,#0b2a52 60%,#123a75);color:#fff;border-radius:18px;padding:22px;margin-top:16px;box-shadow:0 10px 30px #0003}
+.eletro-banner h2{margin:0;font-size:clamp(24px,5vw,40px);line-height:1.1;text-transform:uppercase}
+.eletro-banner .sub{color:#dbeafe;font-size:clamp(15px,2.6vw,19px);margin:8px 0}
+.seguro{display:inline-flex;gap:8px;align-items:center;background:#dcfce7;color:#14532d;font-weight:800;border-radius:99px;padding:8px 14px;margin-top:6px}
+.abas-loja{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.abas-loja button{background:#e8eef7;color:#10233f}.abas-loja button.on{background:#ff7a00;color:#fff}
+.mlogo{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:13px}.mlogo .plogo{width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;overflow:hidden;flex:none}
+.offer .comprar-seguro{width:100%;background:#16a34a;font-size:16px;padding:14px;margin-top:8px}
+.offer .off{background:#dc2626;color:#fff;border-radius:8px;padding:2px 8px;font-weight:900}
 </style></head><body><div id="loading">Carregando o sistema…<br><small style="color:#bfdbfe">servidor gratuito acordando, pode levar até 1 minuto</small></div>
 
 <section id="login">
@@ -101,7 +109,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.2</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.3</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -110,7 +118,12 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
  <p id="pubLoja">Links de afiliado identificados. Pagamento e entrega no marketplace.</p>
  <button class="sec" onclick="irLogin()">Entrar no sistema</button></header>
  <div class="pubmain">
-  <div class="bar"><input id="pq" placeholder="Buscar produto..." style="flex:1;min-width:180px"><select id="pcat"><option value="">Categorias</option></select><select id="pmarket"><option value="">Marketplaces</option></select><button onclick="loadPublico()">Buscar</button></div>
+  <div class="abas-loja" role="tablist" aria-label="Seções da loja">
+   <button id="abaTodas" onclick="secaoPublica('')">🛍️ Todas as ofertas</button>
+   <button id="abaEletronicos" onclick="secaoPublica('eletronicos')">📱 Eletrônicos</button>
+   <button id="abaPromocoes" onclick="secaoPublica('promocoes')">🔥 Promoções</button></div>
+  <div id="pbanner"></div>
+  <div class="bar" style="margin-top:14px"><input id="pq" placeholder="Buscar produto..." style="flex:1;min-width:180px"><select id="pcat"><option value="">Categorias</option></select><select id="pmarket"><option value="">Marketplaces</option></select><button onclick="loadPublico()">Buscar</button></div>
   <div id="pgrid" class="grid"></div>
  </div>
 </div>
@@ -120,7 +133,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.2</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.3</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -158,7 +171,7 @@ const dinheiro=v=>Number(String(v||'0').replace(/\./g,'').replace(',','.'))||0;
 let token=sessionStorage.getItem('central_token')||'', me=null, tela='painel', historico=[];
 localStorage.removeItem('token'); /* sessão antiga não pula o login: igual DJ, só a sessão da aba vale */
 const MENU=[['painel','🏠 Painel'],['comecar','🚀 Começar a ganhar dinheiro'],['produtos','🔎 Buscar ofertas'],
-['ofertas','🏷️ Minhas ofertas'],['divulgar','📣 Criar divulgação'],['vitrine','🛍️ Minha vitrine'],
+['ofertas','🏷️ Minhas ofertas'],['eletronicos','📱 Eletrônicos'],['divulgar','📣 Criar divulgação'],['vitrine','🛍️ Minha vitrine'],
 ['integracoes','🔌 Marketplaces'],['marketauto','🛒 Marketplaces automáticos'],['redes','📱 Redes sociais'],['ia','🤖 Inteligência artificial'],
 ['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Piloto automático'],['campanhas','📣 Campanhas'],
 ['financeiro','💰 Meus ganhos'],['analise','📊 Relatórios e análise'],['plano','💳 Meu plano'],
@@ -216,7 +229,7 @@ function voltar(){go(historico.pop()||'painel',{voltar:true})}
 function go(t,opt={}){if(t!==tela&&!opt.voltar)historico.push(tela);tela=t;$('side').classList.remove('open');atualizarVoltar();
  document.querySelectorAll('#menu button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  $('title').textContent=(MENU.find(m=>m[0]===t)||[])[1]?.replace(/^\S+\s/,'')||t;
- ({painel:vPainel,comecar:vComecar,produtos:vProdutos,ofertas:vOfertas,divulgar:vDivulgar,vitrine:vVitrine,
+ ({painel:vPainel,comecar:vComecar,produtos:vProdutos,ofertas:vOfertas,eletronicos:vEletronicos,divulgar:vDivulgar,vitrine:vVitrine,
    integracoes:vIntegracoes,marketauto:vMarketAuto,redes:vRedes,ia:vIA,agendamentos:vAgendamentos,piloto:vPiloto,campanhas:vCampanhas,
    financeiro:vFinanceiro,analise:vAnalise,plano:vPlano,ajuda:vAjuda,admin:vAdmin,
    solicitacao:vMinhaIdeia,ideias:vIdeias,config:vConfig}[t]||vPainel)()}
@@ -235,13 +248,20 @@ async function vPainel(){let fin={},ofs=[];try{fin=await api('/api/financeiro');
   <button class="navy" onclick="go('vitrine')">🛍️ Ver minha vitrine</button>
   <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(linkVitrine())}');toast('Link copiado.')">📋 Copiar link</button></div>
   <p><small>Comissão só conta como recebida quando confirmada pelo marketplace parceiro. Nada é simulado.</small></p></div>`}
+const LOGOS_MARKET={'Mercado Livre':`<span class="plogo" style="background:#ffe600;border:2px solid #2d3277;color:#2d3277;font-size:17px">🤝</span>`,'Shopee':`<span class="plogo" style="background:#ee4d2d;color:#fff;font-size:19px">S</span>`,'Amazon':`<span class="plogo" style="background:#fff;color:#111;font-size:22px;border:1px solid #e2e8f0">a</span>`,'Magazine Luiza':`<span class="plogo" style="background:#0086ff;color:#fff;font-size:10px">magalu</span>`,'Magalu':`<span class="plogo" style="background:#0086ff;color:#fff;font-size:10px">magalu</span>`,'Americanas':`<span class="plogo" style="background:#e60014;color:#fff;font-size:22px">a</span>`,'SHEIN':`<span class="plogo" style="background:#000;color:#fff;font-size:20px">S</span>`,'AliExpress':`<span class="plogo" style="background:#ff4747;color:#fff;font-size:9px;line-height:1">Ali<br>Express</span>`};
+function logoMarket(nome){return `<span class="mlogo">${LOGOS_MARKET[nome]||'<span class="plogo" style="background:#0b4f8a;color:#fff">🛒</span>'} ${esc(nome)}</span>`}
+function bannerEletronicos(total){return `<section class="eletro-banner"><h2>📱 Eletrônicos em promoção</h2><p class="sub">Celulares • Fones • TVs • Informática • Games — valores e promoções atualizados${total!=null?' · '+num(total)+' produto(s) nesta seção':''}.</p><span class="seguro">🔒 Compre seguro — você finaliza a compra no Mercado Livre ou na plataforma do produto, com pagamento e entrega por ela.</span></section>`}
+let secaoPub=new URLSearchParams(location.search).get('secao')||'';
+function secaoPublica(sec){secaoPub=sec;loadPublico()}
+function pintarAbas(){[['abaTodas',''],['abaEletronicos','eletronicos'],['abaPromocoes','promocoes']].forEach(([id,v])=>{const b=$(id);if(b)b.className=secaoPub===v?'on':''})}
 function offerCard(o){return `<article class="offer">${o.image_url?`<img src="${esc(o.image_url)}" alt="">`:''}
- <span class="tag">${esc(o.marketplace)}</span> ${o.coupon?`<span class="tag">Cupom ${esc(o.coupon)}</span>`:''}
+ ${logoMarket(o.marketplace)} ${o.discount?`<span class="off">-${o.discount}% OFF</span>`:''} ${o.coupon?`<span class="tag">Cupom ${esc(o.coupon)}</span>`:''}
  ${o.flash?'<span class="tag">⚡ Relâmpago</span>':''}${o.featured?'<span class="tag">⭐ Destaque</span>':''}
  <h3>${esc(o.title)}</h3>${o.description?`<p>${esc(o.description)}</p>`:''}
  <div class="old">${o.old_price?brl(o.old_price):''}</div><div class="price">${brl(o.price)}</div>
  <p>${o.discount?o.discount+'% OFF · ':''}${esc(o.category)}${o.freight?' · frete '+brl(o.freight)+' · total '+brl(o.total_com_frete):''}</p>
- <a href="/ir/${o.id}" target="_blank" rel="noopener"><button>🛒 Comprar agora</button></a>
+ <a href="/ir/${o.id}" target="_blank" rel="noopener"><button class="comprar-seguro">🔒 Comprar seguro no ${esc(o.marketplace)}</button></a>
+ <p><small>${esc(o.compra_segura||'🔒 Compre seguro: pagamento e entrega na plataforma do produto.')}</small></p>
  <button class="sec" onclick="compartilharOferta(${o.id},'${esc(o.title).replace(/'/g,"")}')">📲 Compartilhar oferta</button>
  <button class="sec" onclick="alerta(${o.id})">🔔 Alerta de preço</button>
  ${o.group_key?`<button class="navy" onclick="comparar('${esc(o.group_key)}')">⚖️ Comparar preços</button>`:''}
@@ -331,13 +351,28 @@ async function loadVitrine(){const slug=me?me.slug:'ideia';
  $('vmarket').innerHTML='<option value="">Marketplaces</option>'+d.marketplaces.map(x=>`<option>${esc(x)}</option>`).join('');
  $('vgrid').innerHTML=d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>'}
 async function loadPublico(){const slug=new URLSearchParams(location.search).get('loja')||'ideia';
- try{const d=await api(`/api/vitrine/${encodeURIComponent(slug)}?q=${encodeURIComponent($('pq').value)}&category=${encodeURIComponent($('pcat').value)}&marketplace=${encodeURIComponent($('pmarket').value)}`);
+ try{pintarAbas();const d=await api(`/api/vitrine/${encodeURIComponent(slug)}?secao=${encodeURIComponent(secaoPub)}&q=${encodeURIComponent($('pq').value)}&category=${encodeURIComponent($('pcat').value)}&marketplace=${encodeURIComponent($('pmarket').value)}`);
+  $('pbanner').innerHTML=secaoPub==='eletronicos'?bannerEletronicos(d.total_eletronicos):(secaoPub==='promocoes'?`<section class="eletro-banner"><h2>🔥 Promoções</h2><p class="sub">Produtos com desconto, cupom ou oferta relâmpago.</p><span class="seguro">🔒 Compre seguro — pagamento e entrega na plataforma do produto.</span></section>`:'');
   aplicarTema(d.theme||'');
   $('pubLoja').textContent=(d.loja||'Central de Ofertas')+' — links de afiliado identificados. Pagamento e entrega no marketplace.';
   $('pcat').innerHTML='<option value="">Categorias</option>'+d.categorias.map(x=>`<option>${esc(x)}</option>`).join('');
   $('pmarket').innerHTML='<option value="">Marketplaces</option>'+d.marketplaces.map(x=>`<option>${esc(x)}</option>`).join('');
-  $('pgrid').innerHTML=d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhuma oferta cadastrada ainda.</p>';
+  $('pgrid').innerHTML=d.ofertas.map(offerCard).join('')||'<p class="empty">'+(secaoPub==='eletronicos'?'Nenhum eletrônico em promoção no momento. Volte em breve!':'Nenhuma oferta cadastrada ainda.')+'</p>';
  }catch(e){$('pgrid').innerHTML='<p class="empty">'+esc(e.message)+'</p>'}}
+async function vEletronicos(){const slug=me?me.slug:'ideia';let d={ofertas:[],total_eletronicos:0,total_promocoes:0};
+ try{d=await api(`/api/vitrine/${encodeURIComponent(slug)}?secao=eletronicos`)}catch(e){toast(e.message)}
+ const link=location.origin+'/?loja='+encodeURIComponent(slug)+'&secao=eletronicos';
+ $('view').innerHTML=bannerEletronicos(d.total_eletronicos)+`
+ <div class="kpis"><div class="kpi"><span>📱 Eletrônicos na loja</span><b>${num(d.total_eletronicos)}</b></div>
+ <div class="kpi"><span>🔥 Promoções na loja</span><b>${num(d.total_promocoes)}</b></div></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🔗 Link da loja de eletrônicos para divulgar</h3>
+ <p>É este link que você manda na transmissão e para os clientes: abre direto na aba <b>📱 Eletrônicos</b>, com valores, promoções, logo da plataforma e <b>🔒 Compre seguro</b>. Ao tocar em comprar, o cliente vai para o Mercado Livre (ou outra plataforma inserida) e finaliza a compra lá.</p>
+ <input readonly value="${esc(link)}" onclick="this.select()">
+ <div class="bar"><button class="navy" onclick="window.open('${esc(link)}','_blank')">📱 Abrir loja de eletrônicos</button>
+ <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(link)}');toast('Link copiado.')">📋 Copiar link</button>
+ <button onclick="go('ofertas')">➕ Adicionar produto</button></div>
+ <p><small>Para um produto entrar aqui, cadastre em <b>Minhas ofertas</b> com categoria <b>Eletrônicos</b> (ou nome de celular, fone, TV, notebook etc.). Promoções são os produtos com preço antigo maior, cupom ou oferta relâmpago.</small></p></div>
+ <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque em Adicionar produto e cole o link do Mercado Livre.</p>'}</div>`}
 async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes')).items}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h3 style="margin-top:0;color:#0f2a52">🔌 Integrações e afiliados</h3>
  <p>Cole só credenciais oficiais do programa de afiliados. Ficam cifradas no sistema, nunca aparecem de novo e nada é validado ou simulado sem a conta oficial.</p></div>
@@ -684,6 +719,20 @@ async function resumoAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+e
  <div class="kpi"><span>❌ Canceladas</span><b>${brl(d.comissoes_canceladas)}</b></div></div>
  ${d.melhores_ofertas.map(o=>`<p><small>⭐ ${esc(o.title)} — ${brl(o.price)}${o.commission_rate?' · comissão '+o.commission_rate+'%':''}</small></p>`).join('')}
  <p><small>${esc(d.aviso)}</small></p>`}catch(e){toast(e.message)}}
+async function vEletronicos(){const slug=me?me.slug:'ideia';let d={ofertas:[],total_eletronicos:0,total_promocoes:0};
+ try{d=await api(`/api/vitrine/${encodeURIComponent(slug)}?secao=eletronicos`)}catch(e){toast(e.message)}
+ const link=location.origin+'/?loja='+encodeURIComponent(slug)+'&secao=eletronicos';
+ $('view').innerHTML=bannerEletronicos(d.total_eletronicos)+`
+ <div class="kpis"><div class="kpi"><span>📱 Eletrônicos na loja</span><b>${num(d.total_eletronicos)}</b></div>
+ <div class="kpi"><span>🔥 Promoções na loja</span><b>${num(d.total_promocoes)}</b></div></div>
+ <div class="card"><h3 style="margin-top:0;color:#0f2a52">🔗 Link da loja de eletrônicos para divulgar</h3>
+ <p>É este link que você manda na transmissão e para os clientes: abre direto na aba <b>📱 Eletrônicos</b>, com valores, promoções, logo da plataforma e <b>🔒 Compre seguro</b>. Ao tocar em comprar, o cliente vai para o Mercado Livre (ou outra plataforma inserida) e finaliza a compra lá.</p>
+ <input readonly value="${esc(link)}" onclick="this.select()">
+ <div class="bar"><button class="navy" onclick="window.open('${esc(link)}','_blank')">📱 Abrir loja de eletrônicos</button>
+ <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(link)}');toast('Link copiado.')">📋 Copiar link</button>
+ <button onclick="go('ofertas')">➕ Adicionar produto</button></div>
+ <p><small>Para um produto entrar aqui, cadastre em <b>Minhas ofertas</b> com categoria <b>Eletrônicos</b> (ou nome de celular, fone, TV, notebook etc.). Promoções são os produtos com preço antigo maior, cupom ou oferta relâmpago.</small></p></div>
+ <div class="grid">${d.ofertas.map(offerCard).join('')||'<p class="empty">Nenhum eletrônico cadastrado ainda. Toque em Adicionar produto e cole o link do Mercado Livre.</p>'}</div>`}
 async function vIntegracoes(){let items=[];try{items=(await api('/api/integracoes-v2')).items}catch(e){$('view').innerHTML=erroCard('Marketplaces e programas de afiliados',e,'vIntegracoes()');return}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">🔌 Marketplaces e programas de afiliados</h2>
  <p>Cadastro e conexão só pelos métodos oficiais. Sem API aprovada, use o link oficial manual — o sistema não simula conexão.</p></div>

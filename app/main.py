@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.2"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.3"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -2469,12 +2469,20 @@ def cadastro(b:Cadastro,request:Request):
   s.add(u);s.flush();u.tenant_id=u.id
   s.add(Idea(user_id=u.id,tenant_id=u.id,texto=b.desejo.strip()))
   s.commit();attempts[chave].append(agora);return payload(u)
+
+ELETRONICO_TERMOS=("eletronico","eletrônico","celular","smartphone","iphone","samsung","xiaomi","motorola","fone","headphone","airpods","tv ","televis","notebook","computador","tablet","smartwatch","relogio inteligente","relógio inteligente","caixa de som","carregador","console","playstation","xbox","gamer","informatica","informática","teclado","mouse","monitor","camera","câmera","drone","power bank","bateria portatil","bateria portátil","cabo usb","adaptador","roteador","impressora","ar-condicionado","ar condicionado","geladeira","micro-ondas","microondas","air fryer","eletrodomestico","eletrodoméstico")
+def _eh_eletronico(o):
+ texto=((o.category or "")+" "+(o.title or "")+" "+(o.description or "")).lower()
+ return any(t in texto for t in ELETRONICO_TERMOS)
+def _eh_promocao(o,preco=None,antigo=None):
+ preco=o.price if preco is None else preco; antigo=o.old_price if antigo is None else antigo
+ return bool((antigo and antigo>preco) or o.flash or (o.coupon or "").strip())
 def offer_dict(o,clicks=0):
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
- return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","external_id":o.external_id or "","stock_status":o.stock_status or "disponível","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
-def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
+def vitrine(slug:str,q:str="",category:str="",marketplace:str="",secao:str=""):
  with Session() as s:
   u=s.query(User).filter_by(slug=slug).first()
   if not u:raise HTTPException(404,"Loja não encontrada")
@@ -2483,8 +2491,11 @@ def vitrine(slug:str,q:str="",category:str="",marketplace:str=""):
   if q:rows=[o for o in rows if q.lower() in (o.title+" "+o.description).lower()]
   if category:rows=[o for o in rows if o.category==category]
   if marketplace:rows=[o for o in rows if o.marketplace==marketplace]
+  total_eletronicos=sum(1 for o in rows if _eh_eletronico(o));total_promocoes=sum(1 for o in rows if _eh_promocao(o))
+  if secao=="eletronicos":rows=[o for o in rows if _eh_eletronico(o)]
+  elif secao=="promocoes":rows=[o for o in rows if _eh_promocao(o)]
   rows.sort(key=lambda o:(-(o.flash or 0),-(o.featured or 0),-((1-o.price/o.old_price) if o.old_price and o.old_price>o.price else 0),-(o.sales_count or 0)))
-  return {"loja":u.company,"slug":slug,"theme":u.theme,"categorias":sorted(set(o.category for o in rows)),"marketplaces":MARKETS,"ofertas":[offer_dict(o,s.query(Click).filter_by(offer_id=o.id).count()) for o in rows]}
+  return {"loja":u.company,"slug":slug,"theme":u.theme,"categorias":sorted(set(o.category for o in rows)),"marketplaces":MARKETS,"secao":secao,"total_eletronicos":total_eletronicos,"total_promocoes":total_promocoes,"ofertas":[offer_dict(o,s.query(Click).filter_by(offer_id=o.id).count()) for o in rows]}
 @app.get("/api/comparador/{slug}/{group_key}")
 def comparador(slug:str,group_key:str):
  with Session() as s:
