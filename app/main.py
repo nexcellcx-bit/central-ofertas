@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.4"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.5"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -4996,7 +4996,7 @@ ARTE_FONTE_REGULAR_B64=(
 "zDx26qD93EPF4+QtQBTz0+B8lOAddPA6HLwDEfAOO3g/c/AOCd7z/fCOCB7/a/UXgvcy8H5+D56X/cdxleXwtuCxF8UvBXqtX9pRyfsDV14NdU"
 "ZeMYRr+Gp0sJdalI9HoPxOBMqdESizXczzamLJcBWQcl0t5qt6Hr+Ey1cBKUnf571KJ2KP/hdgJyvn"
 )
-# ---------- 2.8.4 arte composta de publicação (Facebook/Instagram) ----------
+# ---------- 2.8.5 arte padrão plataforma (2.8.4 arte composta) de publicação (Facebook/Instagram) ----------
 # Foto crua do produto não chama atenção nem mostra preço. A publicação
 # automática passa a usar arte 1080x1080 gerada com os dados reais do
 # cadastro: foto grande, logo Ideia Shop, nome curto, preço atual grande
@@ -5026,6 +5026,27 @@ def _arte_fonte(tamanho,negrito=True):
  _arte_fontes[chave]=fonte;return fonte
 def _brl(v):
  return "R$ "+f"{float(v):,.2f}".replace(",","X").replace(".",",").replace("X",".")
+def _arte_candidatas_alta_resolucao(url):
+ """Variantes em maior resolução da MESMA foto na plataforma de origem
+ (padrão para todos os produtos, sem configurar um a um). Só troca o
+ tamanho pedido à CDN da própria plataforma; imagem nunca é inventada."""
+ url=(url or "").strip();candidatas=[]
+ host=(urlparse(url).hostname or "").lower()
+ if "mlstatic.com" in host:  # Mercado Livre: -F é a foto grande original
+  for suf in ("-F","-O","-W"):
+   candidatas.append(re.sub(r"-[A-Z]\.(webp|jpg|jpeg|png)(\?.*)?$",suf+r".\1\2",url,flags=re.I))
+  candidatas.append(url.replace("D_NQ_NP_","D_NQ_NP_2X_"))
+ elif "shopee" in host or "susercontent" in host:  # Shopee: _tn é miniatura
+  candidatas.append(re.sub(r"_tn(\?.*)?$",r"\1",url))
+ elif "media-amazon" in host:  # Amazon: pede o maior lado disponível
+  candidatas.append(re.sub(r"\._[^.]+_\.(jpg|jpeg|png|webp)",r"._AC_SL1500_.\1",url,flags=re.I))
+ elif "mlcdn" in host or "magazineluiza" in host:  # Magalu: sobe o tamanho no caminho
+  candidatas.append(re.sub(r"/\d+x\d+(/|$)","/1200x900\\1",url))
+ candidatas.append(url)
+ vistas=[]
+ for u in candidatas:
+  if u and u not in vistas:vistas.append(u)
+ return vistas
 def _arte_baixar_foto(url):
  url=(url or "").strip()
  if not url.startswith(("https://","http://")):
@@ -5033,20 +5054,23 @@ def _arte_baixar_foto(url):
  host=(urlparse(url).hostname or "").lower()
  if host in ("localhost","127.0.0.1","0.0.0.0","::1") or host.endswith(".local"):
   raise HTTPException(400,"A foto do produto precisa estar num endereço público para a Meta buscar.")
- req=UrlRequest(url,headers={"User-Agent":"Mozilla/5.0 (IdeiaShop arte publicacao)","Accept":"image/*"})
- try:
-  with urlopen(req,timeout=20) as resp:
-   dados=resp.read(12*1024*1024+1)
- except Exception as e:
-  raise HTTPException(502,"Não consegui baixar a foto do produto para montar a arte. Confira a foto cadastrada e tente de novo.")
- if len(dados)>12*1024*1024:
-  raise HTTPException(400,"A foto do produto é grande demais para montar a arte (máx. 12 MB).")
  from PIL import Image
- try:
-  foto=Image.open(io.BytesIO(dados));foto.load()
- except Exception:
-  raise HTTPException(400,"A foto cadastrada não é uma imagem válida para a arte de publicação.")
- return foto.convert("RGB")
+ melhor=None
+ for candidata in _arte_candidatas_alta_resolucao(url):
+  req=UrlRequest(candidata,headers={"User-Agent":"Mozilla/5.0 (IdeiaShop arte publicacao)","Accept":"image/*"})
+  try:
+   with urlopen(req,timeout=20) as resp:
+    dados=resp.read(12*1024*1024+1)
+   if len(dados)>12*1024*1024:continue
+   foto=Image.open(io.BytesIO(dados));foto.load();foto=foto.convert("RGB")
+  except Exception:
+   continue
+  if melhor is None or foto.width*foto.height>melhor.width*melhor.height:
+   melhor=foto
+  if melhor.width>=1000:break  # já é a foto grande da plataforma
+ if melhor is None:
+  raise HTTPException(502,"Não consegui baixar a foto do produto para montar a arte. Confira a foto cadastrada e tente de novo.")
+ return melhor
 def _arte_quebrar(desenho,texto,fonte,largura,max_linhas=2):
  palavras=str(texto or "").split();linhas=[];atual=""
  for p in palavras:
@@ -5064,9 +5088,25 @@ def _arte_quebrar(desenho,texto,fonte,largura,max_linhas=2):
     linhas[-1]=linhas[-1][:-1].rstrip()
    linhas[-1]+="…"
  return linhas
+# Identidade da plataforma de origem (uso nominativo de afiliado: a arte
+# diz "oferta no X" e o rodapé identifica a Ideia Shop/link de afiliado,
+# sem se passar pela plataforma). Padrão para TODOS os produtos.
+ARTE_PLATAFORMA={
+ "Mercado Livre":{"fundo":(255,230,0),"texto":(43,50,117),"nome":"mercado livre"},
+ "Shopee":{"fundo":(238,77,45),"texto":(255,255,255),"nome":"Shopee"},
+ "Amazon":{"fundo":(19,25,33),"texto":(255,153,0),"nome":"amazon"},
+ "Magazine Luiza":{"fundo":(0,134,255),"texto":(255,255,255),"nome":"magalu"},
+ "AliExpress":{"fundo":(230,46,4),"texto":(255,255,255),"nome":"AliExpress"},
+ "Americanas":{"fundo":(230,0,20),"texto":(255,255,255),"nome":"americanas"},
+ "SHEIN":{"fundo":(16,16,20),"texto":(255,255,255),"nome":"SHEIN"},
+ "KaBuM!":{"fundo":(255,101,0),"texto":(255,255,255),"nome":"KaBuM!"},
+}
 def _gerar_arte_publicacao(o,canal="Instagram",foto=None):
- """Arte 1080x1080 (JPEG) com dados reais da oferta. Levanta HTTPException
- em português se faltar foto/preço — nunca inventa valor nem imagem."""
+ """Arte padrão 1080x1080 estilo página do produto da plataforma de
+ origem: foto original em maior resolução, fundo branco, cabeçalho com
+ a identidade da plataforma, título, preço grande, antigo riscado,
+ % OFF e chamada. Avaliação/vendidos/frete/cupom só se reais do
+ cadastro. Sem foto/preço, aviso em português — nada inventado."""
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  if not preco or float(preco)<=0:
   raise HTTPException(400,"Este anúncio está sem preço cadastrado. Confira o preço em Minhas ofertas antes de publicar — a arte não inventa preço.")
@@ -5074,58 +5114,67 @@ def _gerar_arte_publicacao(o,canal="Instagram",foto=None):
   if not (o.image_url or '').strip():
    raise HTTPException(400,"Este anúncio está sem foto pública do produto. Cadastre a foto em Minhas ofertas para publicar com arte.")
   foto=_arte_baixar_foto(o.image_url)
- from PIL import Image,ImageDraw,ImageOps
+ from PIL import Image,ImageDraw,ImageOps,ImageFilter
  L=1080;img=Image.new("RGB",(L,L),(255,255,255));d=ImageDraw.Draw(img)
- # topo escuro com logo e selo do marketplace
- d.rectangle([0,0,L,158],fill=(16,16,20));d.rectangle([0,158,L,166],fill=(255,121,0))
- try:
-  logo=Image.open(io.BytesIO(base64.b64decode(LOGO_IDEIA_SHOP_B64))).convert("RGB")
-  logo.thumbnail((330,128))
-  caixa=Image.new("RGB",(logo.width+24,logo.height+16),(255,255,255))
-  caixa.paste(logo,(12,8));img.paste(caixa,(36,15))
- except Exception:
-  d.text((48,52),"IDEIA SHOP",font=_arte_fonte(54),fill=(255,176,46))
  mercado=(o.marketplace or "Marketplace").strip() or "Marketplace"
- fundo_m,texto_m=ARTE_MARKET_CORES.get(mercado,("#FF7900","#ffffff"))
- def rgb(h):return tuple(int(h[i:i+2],16) for i in (1,3,5))
- fonte_m=_arte_fonte(38);larg_m=int(d.textlength(mercado,font=fonte_m))+56
- d.rounded_rectangle([L-36-larg_m,42,L-36,116],radius=37,fill=rgb(fundo_m))
- d.text((L-36-larg_m/2,79),mercado,font=fonte_m,fill=rgb(texto_m),anchor="mm")
- # foto grande do produto
- area=(36,190,L-36,700)
- foto_area=ImageOps.contain(foto,(area[2]-area[0],area[3]-area[1]))
+ ident=ARTE_PLATAFORMA.get(mercado,{"fundo":(255,121,0),"texto":(255,255,255),"nome":mercado})
+ # cabeçalho na cor da plataforma, com o nome dela em destaque
+ d.rectangle([0,0,L,124],fill=ident["fundo"])
+ d.text((48,62),ident["nome"],font=_arte_fonte(62),fill=ident["texto"],anchor="lm")
+ rotulo=f"oferta no {mercado}"
+ d.text((L-48,62),rotulo,font=_arte_fonte(36),fill=ident["texto"],anchor="rm")
+ # título como na página do produto
+ y=150
+ for linha in _arte_quebrar(d,titulo,_arte_fonte(46,False),L-96,2):
+  d.text((48,y),linha,font=_arte_fonte(46,False),fill=(51,51,51));y+=58
+ # avaliação/vendidos somente se reais do cadastro
+ extras=[]
+ if getattr(o,"rating",0) and float(o.rating)>0:
+  extras.append("★ "+f"{float(o.rating):.1f}".replace(".",","))
+ if getattr(o,"sales_count",0) and int(o.sales_count)>0:
+  extras.append(f"+{int(o.sales_count)} vendidos")
+ if extras:
+  d.text((48,y+4),"  ·  ".join(extras),font=_arte_fonte(34,False),fill=(0,166,80));y+=50
+ # foto original grande, fundo branco limpo
+ area=(24,max(y+16,272),L-24,748)
+ foto_area=ImageOps.contain(foto,(area[2]-area[0],area[3]-area[1]),method=Image.LANCZOS)
+ if foto_area.width<foto.width:
+  foto_area=foto_area.filter(ImageFilter.UnsharpMask(radius=2,percent=60,threshold=2))
  img.paste(foto_area,(area[0]+(area[2]-area[0]-foto_area.width)//2,
   area[1]+(area[3]-area[1]-foto_area.height)//2))
+ d.line([48,764,L-48,764],fill=(238,238,238),width=3)
+ # preços no padrão da plataforma: antigo riscado, atual grande, % OFF verde
  desconto=round((1-float(preco)/float(antigo))*100) if antigo and float(antigo)>float(preco) else 0
- if desconto>=1:
-  cx,cy,r=L-150,300,104
-  d.ellipse([cx-r,cy-r,cx+r,cy+r],fill=(230,0,20),outline=(255,255,255),width=8)
-  d.text((cx,cy-30),f"-{desconto}%",font=_arte_fonte(64),fill=(255,255,255),anchor="mm")
-  d.text((cx,cy+38),"OFF",font=_arte_fonte(44),fill=(255,255,255),anchor="mm")
- # painel inferior escuro: nome, preços e chamada
- d.rectangle([0,716,L,L],fill=(16,16,20));d.rectangle([0,716,L,724],fill=(255,121,0))
- fonte_t=_arte_fonte(46)
- linhas=_arte_quebrar(d,titulo,fonte_t,L-96,2)
- y=742
- for linha in linhas:
-  d.text((48,y),linha,font=fonte_t,fill=(255,255,255));y+=56
- y=max(y,742+112)
+ py=782
  if antigo and float(antigo)>float(preco):
-  texto_antigo="De "+_brl(antigo)
-  fonte_a=_arte_fonte(40,False)
-  d.text((48,y),texto_antigo,font=fonte_a,fill=(170,170,170))
+  texto_antigo=_brl(antigo);fonte_a=_arte_fonte(38,False)
+  d.text((48,py),texto_antigo,font=fonte_a,fill=(153,153,153))
   larg_a=d.textlength(texto_antigo,font=fonte_a)
-  d.line([46,y+26,50+larg_a,y+26],fill=(230,0,20),width=5)
-  d.text((64+larg_a,y+2),"por apenas",font=_arte_fonte(34,False),fill=(255,176,46))
-  y+=52
- d.text((44,y-6),_brl(preco),font=_arte_fonte(94),fill=(34,197,94))
- chamada=("Compre pelo link na bio" if canal=="Instagram" else "Link da oferta na descrição")
- fonte_c=_arte_fonte(34);larg_c=int(d.textlength(chamada,font=fonte_c))+52
- d.rounded_rectangle([L-40-larg_c,L-104,L-40,L-32],radius=36,fill=(255,121,0))
- d.text((L-40-larg_c/2,L-68),chamada,font=fonte_c,fill=(16,16,20),anchor="mm")
- d.text((48,L-64),"Confira o preço ao abrir",font=_arte_fonte(28,False),fill=(190,190,190))
- d.text((48,L-32),"Link de afiliado identificado",font=_arte_fonte(28,False),fill=(190,190,190))
- saida=io.BytesIO();img.save(saida,"JPEG",quality=90,optimize=True)
+  d.line([46,py+24,50+larg_a,py+24],fill=(153,153,153),width=4)
+  py+=50
+ texto_preco=_brl(preco)
+ d.text((44,py-8),texto_preco,font=_arte_fonte(92),fill=(51,51,51))
+ if desconto>=1:
+  larg_p=d.textlength(texto_preco,font=_arte_fonte(92))
+  d.text((64+larg_p,py+34),f"{desconto}% OFF",font=_arte_fonte(46),fill=(0,166,80))
+ py+=112
+ infos=[]
+ if getattr(o,"freight",0) and float(o.freight)>0:infos.append("Frete "+_brl(o.freight))
+ if (getattr(o,"coupon","") or "").strip():infos.append("Cupom: "+str(o.coupon).strip())
+ if infos:
+  d.text((48,py-6),"  ·  ".join(infos),font=_arte_fonte(32,False),fill=(0,166,80))
+ # botão de compra + rodapé discreto Ideia Shop/afiliado
+ chamada=("Compre pelo link na bio" if canal=="Instagram" else "Comprar agora · link na descrição")
+ d.rounded_rectangle([48,L-118,L-48,L-52],radius=14,fill=(52,131,250))
+ d.text((L/2,L-85),chamada,font=_arte_fonte(40),fill=(255,255,255),anchor="mm")
+ try:
+  logo=Image.open(io.BytesIO(base64.b64decode(LOGO_IDEIA_SHOP_B64))).convert("RGB")
+  logo.thumbnail((110,40));img.paste(logo,(48,L-46))
+ except Exception:
+  pass
+ d.text((170,L-26),"Ideia Shop · link de afiliado · confira o preço ao abrir",
+  font=_arte_fonte(27,False),fill=(140,140,140),anchor="lm")
+ saida=io.BytesIO();img.save(saida,"JPEG",quality=92,optimize=True)
  return saida.getvalue()
 def _arte_url_publica(offer_id,canal):
  base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")

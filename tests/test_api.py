@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.4'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.5'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.4'
+ diag=diag.json();assert diag['versao']=='2.8.5'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1063,7 +1063,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1152,7 +1152,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1221,7 +1221,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1304,9 +1304,9 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  import app.main as main, io
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.4'
+ assert c.get('/health').json()['versao']=='2.8.5'
  html=c.get('/').text
- assert 'arte completa' in html and 'imagem não é clicável' in html
+ assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
  for k in list(main.attempts):
   if k.startswith('cadastro:'):main.attempts[k]=[]
  r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Arte 284','email':'arte284@example.com',
@@ -1367,3 +1367,41 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  assert carrossel['children'].count(',')==3
  assert 'R$ 289,99' in carrossel['caption'] and 'link na bio' in carrossel['caption']
  assert 'Link de afiliado' in carrossel['caption']
+
+
+def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
+ import app.main as main, io
+ from PIL import Image
+ assert c.get('/health').json()['versao']=='2.8.5'
+ # candidatas em maior resolucao da mesma foto, por plataforma
+ ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
+ assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
+ assert main._arte_candidatas_alta_resolucao('https://cf.shopee.com.br/file/abc_tn')[0].endswith('/abc')
+ assert '_AC_SL1500_' in main._arte_candidatas_alta_resolucao('https://m.media-amazon.com/images/I/abc._AC_SL500_.jpg')[0]
+ assert '/1200x900/' in main._arte_candidatas_alta_resolucao('https://a-static.mlcdn.com.br/800x560/x.jpg')[0]
+ # baixa a maior variante disponivel
+ tamanhos={'-F.webp':(1152,820),'-O.webp':(500,356),'-P.webp':(250,178)}
+ class Resp:
+  def __init__(self,dados):self.dados=dados
+  def __enter__(self):return self
+  def __exit__(self,*a):return False
+  def read(self,n=-1):return self.dados
+ def fake_open(req,timeout=0):
+  url=req.full_url
+  for suf,tam in tamanhos.items():
+   if url.endswith(suf):
+    buf=io.BytesIO();Image.new('RGB',tam,(200,200,200)).save(buf,'WEBP');return Resp(buf.getvalue())
+  raise OSError('404')
+ monkeypatch.setattr(main,'urlopen',fake_open)
+ foto=main._arte_baixar_foto('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
+ assert foto.size==(1152,820)
+ # cabecalho amarelo Mercado Livre / laranja Shopee, fundo branco
+ class O:pass
+ for mercado,cor in [('Mercado Livre',(255,230,0)),('Shopee',(238,77,45)),('Magazine Luiza',(0,134,255))]:
+  o=O();o.title='Produto Teste Padrao';o.price=100.0;o.old_price=200.0
+  o.affiliate_url='https://meli.la/x';o.marketplace=mercado;o.image_url='https://example.com/f.jpg'
+  o.rating=0;o.sales_count=0;o.freight=0;o.coupon=''
+  img=Image.open(io.BytesIO(main._gerar_arte_publicacao(o,'Instagram',foto=Image.new('RGB',(1152,820),(240,240,240)))))
+  assert img.size==(1080,1080)
+  px=img.getpixel((1070,10));assert all(abs(px[i]-cor[i])<12 for i in range(3)),(mercado,px)
+  assert img.getpixel((10,400))==(255,255,255)
