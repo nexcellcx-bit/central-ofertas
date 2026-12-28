@@ -1,3 +1,9 @@
+## Versão 2.7.7 — conciliação por transação
+- Painel de Afiliados: importe CSV normalizado (`id_transacao;valor;status;moeda`, BRL) com prévia e confirmação. Use IDs e valores dos relatórios oficiais; novas importações conciliam o mesmo ID. Não informe "recebida" sem comprovante. Repasse sem ID fica separado.
+- Shopee: separa conversão estimada e fechamento validado, com Validation IDs informados pelo afiliado. Awin: consultas por transação, validação e ajuste. O acesso e os campos retornados dependem da autorização real do parceiro; os demais marketplaces podem usar CSV.
+- /health verifica também a conexão com o banco. Não altera nem apaga as ofertas existentes.
+- Não há conciliação bancária automática; credenciais, programa aprovado e relatórios reais são necessários para validar as integrações em produção.
+
 ## Versão 2.7.6 — reparo de integrações e automação (28/12/2026)
 
 - Mantém o painel de afiliados 2.7.5, eletrônicos, múltiplas fotos e demais módulos.

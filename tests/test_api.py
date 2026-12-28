@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.7.6'
+ assert c.get('/health').json()['versao']=='2.7.7'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.6'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.7.7'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -363,7 +363,7 @@ def test_marketplaces_automaticos_oficiais(monkeypatch):
   if 'generateShortLink' in query:
    return {'generateShortLink':{'shortLink':'https://s.shopee.com.br/abc'}}
   if 'conversionReport' in query:
-   return {'conversionReport':{'nodes':[{'checkoutId':'chk1','estimatedTotalCommission':'7.50'}],
+   return {'conversionReport':{'nodes':[{'conversionId':'chk1','totalCommission':'7.50'}],
     'pageInfo':{'scrollId':'','hasNextPage':False}}}
   return {'productOfferV2':{'nodes':[
    {'itemId':11,'shopId':22,'productName':'Fone Shopee','imageUrl':'https://img/x.jpg',
@@ -406,7 +406,7 @@ def test_marketplaces_automaticos_oficiais(monkeypatch):
   hashlib.md5(b'seca1b2sec').hexdigest().upper()
  monkeypatch.setattr(main,'_awin_chamada',lambda cred,caminho:
   [{'id':1}] if 'programmes' in caminho else
-  [{'id':'tx1','commissionAmount':{'amount':'12.30'},'commissionStatus':'approved','advertiserId':9}])
+  [{'id':'tx1','commissionAmount':{'amount':'12.30','currency':'BRL'},'commissionStatus':'approved','advertiserId':9}])
  c.put('/api/marketplaces-auto/Awin/credenciais',headers=h,
   json={'campos':{'publisher_id':'123','api_token':'tok-awin'}})
  d=c.post('/api/marketplaces-auto/Awin/sincronizar',headers=h,json={}).json()
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.7.6'
+ diag=diag.json();assert diag['versao']=='2.7.7'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.7.6'
+ assert c.get('/health').json()['versao']=='2.7.7'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -821,7 +821,8 @@ def test_275_painel_afiliados_comissoes_pagamento():
   json={'marketplace':'Mercado Livre','amount':34.80,'description':'Comissão teste painel'})
  assert p.status_code==201,p.text
  j3=c.get('/api/painel-afiliados',headers=h).json()
- assert round(j3['resumo']['recebidas']-antes,2)==34.80
+ assert j3['resumo']['recebidas']==antes
+ assert round(j3['resumo']['repasses_nao_conciliados']-j2['resumo']['repasses_nao_conciliados'],2)==34.80
  assert c.post('/api/painel-afiliados/pagamento',headers=h,
   json={'marketplace':'Mercado Livre','amount':0}).status_code==400
  html=c.get('/').text
@@ -954,3 +955,65 @@ def test_276_catalogo_shopee_preservado_se_conversoes_falharem(monkeypatch):
   assert main._auto_status(s,tid,"Shopee")["semaforo"]=="amarelo"
   s.commit()
   assert s.query(main.Offer).filter_by(tenant_id=tid,marketplace="Shopee").count()==1
+
+def test_277_conciliacao_csv_previa_idempotencia_repasses():
+ r=c.post('/api/login',json={'username':'m@m.com','password':'senha123'})
+ h={'Authorization':'Bearer '+r.json()['token']}
+ path='/api/painel-afiliados/conciliar'
+ def enviar(linhas,confirmar=False):
+  return c.post(path,headers=h,json={'marketplace':'Shopee','csv':'id_transacao;valor;status;moeda\n'+linhas,'confirmar':confirmar})
+ def resumo():
+  return next(x for x in c.get('/api/painel-afiliados',headers=h).json()['items'] if x['marketplace']=='Shopee')
+ antes=resumo()
+ assert enviar('tx-conc-277;18,50;pendente;BRL').json()['novos']==1
+ assert resumo()['pendentes']==antes['pendentes']
+ assert enviar('tx-conc-277;18,50;pendente;BRL',True).status_code==200
+ assert enviar('tx-conc-277;18,50;pendente;BRL',True).json()['existentes']==1
+ assert resumo()['pendentes']==antes['pendentes']+18.5
+ assert enviar('tx-conc-277;20;aprovada;BRL',True).status_code==200
+ assert resumo()['pendentes']==antes['pendentes']
+ assert resumo()['aprovadas']==antes['aprovadas']+20
+ assert enviar('tx-conc-277;18;pendente;BRL',True).status_code==200
+ assert resumo()['aprovadas']==antes['aprovadas']+20
+ assert enviar('nova;10;pendente;BRL\ninválida;10;aprovada;USD',True).status_code==422
+ assert enviar('nova;10;pendente;BRL').json()['novos']==1
+ pg='/api/painel-afiliados/pagamento'
+ assert c.post(pg,headers=h,json={'marketplace':'Shopee','amount':19,'transaction_id':'tx-conc-277'}).status_code==409
+ for _ in range(2):
+  assert c.post(pg,headers=h,json={'marketplace':'Shopee','amount':20,'transaction_id':'tx-conc-277'}).json()['conciliado']
+ assert resumo()['recebidas']==antes['recebidas']+20
+ assert resumo()['aprovadas']==antes['aprovadas']
+ assert enviar('tx-conc-277;20;aprovada;BRL',True).status_code==200
+ assert resumo()['recebidas']==antes['recebidas']+20
+ assert c.post(path,json={'marketplace':'Shopee','csv':'id_transacao;valor;status;moeda\na;2;pendente;BRL'}).status_code==401
+
+def test_277_shopee_validada_mesmo_id(monkeypatch):
+ import app.main as main
+ def graphql(cred,q):
+  if 'validatedReport' in q:
+   assert 'validationId:123456' in q
+   return {'validatedReport':{'nodes':[{'conversionId':'abc277','netCommission':'9.25'}],'pageInfo':{'hasNextPage':False}}}
+  return {'conversionReport':{'nodes':[{'conversionId':'abc277','totalCommission':'11.50'}],'pageInfo':{'hasNextPage':False}}}
+ monkeypatch.setattr(main,'_shopee_graphql',graphql)
+ with main.Session() as s:
+  tid=999277
+  assert main._shopee_conversoes(s,tid,{})['criados']==1
+  assert main._shopee_validadas(s,tid,{},['123456'])['atualizados']==1
+  main._shopee_conversoes(s,tid,{})
+  row=s.query(main.Finance).filter_by(tenant_id=tid).one()
+  assert row.status=='aprovada' and row.amount==9.25
+  assert not s.query(main.Finance).filter_by(tenant_id=tid+1).count()
+
+def test_277_awin_reconsulta_validacoes_e_ajustes(monkeypatch):
+ import app.main as main
+ chamadas=[]
+ def chamada(cred,caminho):
+  chamadas.append(caminho)
+  if 'programmes' in caminho:return []
+  status='declined' if 'dateType=amendment' in caminho else 'approved' if 'dateType=validation' in caminho else 'pending'
+  return [{'id':'tx277','commissionAmount':{'amount':'12.30','currency':'BRL'},'commissionStatus':status}]
+ monkeypatch.setattr(main,'_awin_chamada',chamada)
+ with main.Session() as s:
+  assert main._awin_sincronizar(s,999278,{})['criados']==1
+  assert s.query(main.Finance).filter_by(tenant_id=999278).one().status=='cancelada'
+  assert {x.split('dateType=')[-1] for x in chamadas if 'dateType=' in x}=={'transaction','validation','amendment'}

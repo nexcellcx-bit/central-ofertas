@@ -117,7 +117,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.6</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.7</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -141,7 +141,7 @@ html[data-dark="1"] .janela{background:#16233a;color:#e5edf8}
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.6</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.7</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -732,6 +732,7 @@ async function vMarketAuto(){let d={items:[]};try{d=await api('/api/marketplaces
  <div><label>Preço máximo</label><input id="ma_maxp_${i}" value="${r.config.max_price||''}"></div>
  <div><label>Desconto mínimo %</label><input id="ma_mind_${i}" value="${r.config.min_discount||''}"></div>
  <div><label>Comissão mínima %</label><input id="ma_minc_${i}" value="${r.config.min_commission||''}"></div></div>
+ ${r.marketplace==='Shopee'?`<label>Validation IDs dos fechamentos Shopee (separados por vírgulas)</label><input id="ma_validation_${i}" value="${esc((r.config.validation_ids||[]).join? (r.config.validation_ids||[]).join(', '):'')}" placeholder="Informe o ID do relatório validado do portal"><p><small>Sem o relatório de fechamento, as conversões são apenas estimadas.</small></p>`:''}
  <button class="navy" onclick="salvarConfigAuto(${i},'${esc(r.marketplace)}')">Salvar automação e filtros</button>
  <p><small>Última sincronização: ${r.ultima_sincronizacao?new Date(r.ultima_sincronizacao).toLocaleString('pt-BR'):'nunca'} · status: ${esc(r.ultimo_status_sync||'')} · próxima: ${r.proxima_sincronizacao?new Date(r.proxima_sincronizacao).toLocaleString('pt-BR'):'—'}</small></p>
  ${['Shopee','AliExpress'].includes(r.marketplace)?`<h4>🔗 Gerar link de afiliado</h4>
@@ -758,7 +759,7 @@ async function sincronizarAuto(m){toast('Sincronizando com a API oficial…');tr
 async function salvarConfigAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/config',{method:'PUT',body:JSON.stringify({
  auto_sync:$('ma_sync_'+i).checked?1:0,interval_minutes:30,keyword:$('ma_kw_'+i).value,category_id:$('ma_catid_'+i).value,
  category_name:$('ma_cat_'+i).value,limit:Number($('ma_limit_'+i).value||50),min_price:dinheiro($('ma_minp_'+i).value),
- max_price:dinheiro($('ma_maxp_'+i).value),min_discount:dinheiro($('ma_mind_'+i).value),min_commission:dinheiro($('ma_minc_'+i).value)})});
+ max_price:dinheiro($('ma_maxp_'+i).value),min_discount:dinheiro($('ma_mind_'+i).value),min_commission:dinheiro($('ma_minc_'+i).value),validation_ids:m==='Shopee'?$('ma_validation_'+i).value.split(/[,;\s]+/).filter(Boolean):null})});
  toast('✅ '+d.aviso);vMarketAuto()}catch(e){toast(e.message)}}
 async function gerarLinkAuto(i,m){try{const d=await api('/api/marketplaces-auto/'+encodeURIComponent(m)+'/link',{method:'POST',body:JSON.stringify({
  url:$('ma_link_'+i).value.trim(),sub_ids:$('ma_sub_'+i).value.split(',').map(x=>x.trim()).filter(Boolean)})});
@@ -1089,12 +1090,20 @@ async function vAfiliados(){let d={items:[],resumo:{}};try{d=await api('/api/pai
  <h2 style="margin:0">🤝 Painel de Afiliados</h2>
  <p>${esc(d.aviso||'')}</p></div>
  <div class="kpis">${[['⏳ Pendentes',brl(r.pendentes)],['✅ Aprovadas',brl(r.aprovadas)],
- ['💰 Recebidas',brl(r.recebidas)],['❌ Canceladas',brl(r.canceladas)],
+ ['💰 Recebidas',brl(r.recebidas)],['❌ Canceladas',brl(r.canceladas)],['Repasses sem conciliação',brl(r.repasses_nao_conciliados)],
  ['🧮 Estimada no catálogo',brl(r.estimada_catalogo)],['👆 Cliques',num(r.cliques)],
  ['🏷️ Ofertas ativas',num(r.ofertas_ativas)]].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
+ <div class="card"><h3>Conciliar relatório de comissões</h3>
+ <p>Exporte o relatório no portal oficial e organize as colunas neste formato: <code>id_transacao;valor;status;moeda</code>. Use o ID original, valor em BRL e status pendente, aprovada, recebida ou cancelada. Só informe recebida com comprovante de pagamento.</p>
+ <label>Plataforma</label><select id="af_csv_market">${d.items.map(x=>`<option>${esc(x.marketplace)}</option>`).join('')}</select>
+ <label>Arquivo CSV</label><input id="af_csv_file" type="file" accept=".csv,text/csv" onchange="lerRelatorioAfiliados(this)">
+ <label>Ou cole o conteúdo do CSV</label><textarea id="af_csv_text" rows="4" placeholder="id_transacao;valor;status;moeda"></textarea>
+ <div class="bar"><button class="sec" onclick="baixarModeloAfiliados()">Baixar modelo CSV</button><button class="ok" onclick="conciliarAfiliados()">Validar e importar</button></div><div id="af_csv_result"></div>
+ </div>
  ${d.items.map((x,i)=>`<div class="card" data-market="${esc(x.marketplace)}">
  <h3 style="margin-top:0">${logoMarket(x.marketplace)} ${statusBadge(x.semaforo)}</h3>
  <p><span class="badge">${esc(x.status_cadastro)}</span>${x.affiliate_id?' <small>ID de afiliado: '+esc(x.affiliate_id)+'</small>':''}</p>
+ <p><b>Conciliação:</b> ${esc(x.conciliacao||"Relatório CSV")}</p>
  <p><b>💸 Como paga:</b> ${esc(x.como_paga)}<br>
  <b>👀 Como fico sabendo:</b> ${esc(x.como_saber)}<br>
  <b>📅 Quando cai:</b> ${esc(x.quando)}<br>
@@ -1106,7 +1115,7 @@ async function vAfiliados(){let d={items:[],resumo:{}};try{d=await api('/api/pai
  <div class="kpi"><span>⏳ Pendentes</span><b>${brl(x.pendentes)}</b></div>
  <div class="kpi"><span>✅ Aprovadas</span><b>${brl(x.aprovadas)}</b></div>
  <div class="kpi"><span>💰 Recebidas</span><b>${brl(x.recebidas)}</b></div>
- <div class="kpi"><span>❌ Canceladas</span><b>${brl(x.canceladas)}</b></div></div>
+ <div class="kpi"><span>❌ Canceladas</span><b>${brl(x.canceladas)}</b></div><div class="kpi"><span>Repasses sem conciliação</span><b>${brl(x.repasses_nao_conciliados)}</b></div></div>
  ${x.ultimo_erro?`<p style="color:#b91c1c"><small>Último erro: ${esc(x.ultimo_erro)}</small></p>`:''}
  <div class="bar"><a href="${esc(x.portal)}" target="_blank" rel="noopener"><button class="ok">🤝 Abrir painel oficial de afiliados</button></a>
  ${x.cadastro&&x.cadastro!==x.portal?`<a href="${esc(x.cadastro)}" target="_blank" rel="noopener"><button class="navy">Cadastrar como afiliado</button></a>`:''}
@@ -1119,6 +1128,7 @@ async function vAfiliados(){let d={items:[],resumo:{}};try{d=await api('/api/pai
  <button class="navy" onclick="salvarSituacaoAfiliado(${i},'${esc(x.marketplace)}')">💾 Salvar minha situação</button>
  <div class="f2"><div><label>Caiu pagamento? Valor recebido (R$)</label><input id="af_valor_${i}" placeholder="Ex.: 34,80"></div>
  <div><label>Descrição (opcional)</label><input id="af_desc_${i}" placeholder="Ex.: comissão panelas Brinox"></div></div>
+ <label>ID da transação aprovada (opcional)</label><input id="af_ref_${i}" placeholder="Mesmo ID do relatório oficial"><p><small>Sem ID, o repasse fica separado e não soma ao total de comissões recebidas.</small></p>
  <button class="ok" onclick="registrarPagamentoAfiliado(${i},'${esc(x.marketplace)}')">💰 Registrar pagamento recebido</button>
  </div>`).join('')}`}
 async function salvarSituacaoAfiliado(i,m){try{await api('/api/painel-afiliados/'+encodeURIComponent(m),
@@ -1126,9 +1136,18 @@ async function salvarSituacaoAfiliado(i,m){try{await api('/api/painel-afiliados/
  toast('Situação salva ✅');vAfiliados()}catch(e){toast(e.message)}}
 async function registrarPagamentoAfiliado(i,m){const valor=dinheiro($('af_valor_'+i).value);
  if(!valor){toast('Informe o valor que caiu na sua conta.');$('af_valor_'+i).focus();return}
- try{await api('/api/painel-afiliados/pagamento',{method:'POST',body:JSON.stringify(
- {marketplace:m,amount:valor,description:$('af_desc_'+i).value})});
- toast('💰 Pagamento registrado como recebido ✅');vAfiliados()}catch(e){toast(e.message)}}
+ try{const d=await api('/api/painel-afiliados/pagamento',{method:'POST',body:JSON.stringify(
+ {marketplace:m,amount:valor,description:$('af_desc_'+i).value,transaction_id:$('af_ref_'+i).value.trim()})});
+ toast(d.conciliado?'Pagamento conciliado ✅':'Repasse registrado, aguardando conciliação');vAfiliados()}catch(e){toast(e.message)}}
+async function lerRelatorioAfiliados(input){const f=input.files[0];if(!f)return;if(f.size>1000000){toast('Limite de 1 MB');return}try{$('af_csv_text').value=await f.text()}catch(e){toast('Não foi possível ler o arquivo')}}
+function baixarModeloAfiliados(){const u=URL.createObjectURL(new Blob(['id_transacao;valor;status;moeda\n'],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='modelo-conciliacao.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+async function conciliarAfiliados(){try{const body={marketplace:$('af_csv_market').value,csv:$('af_csv_text').value,confirmar:false};
+ const d=await api('/api/painel-afiliados/conciliar',{method:'POST',body:JSON.stringify(body)});
+ const msg=d.registros+' transações válidas: '+d.novos+' novas, '+d.existentes+' já conhecidas. Confirme somente se os dados correspondem ao relatório oficial.';
+ $('af_csv_result').textContent=msg;
+ if(!confirm(msg+' Importar agora?'))return;
+ await api('/api/painel-afiliados/conciliar',{method:'POST',body:JSON.stringify({...body,confirmar:true})});
+ toast('Relatório conciliado por ID ✅');vAfiliados()}catch(e){$('af_csv_result').textContent=e.message;toast(e.message)}}
 
 async function vAnalise(){let d={};try{d=await api('/api/analise-inteligente')}catch(e){toast(e.message)}
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📊 Análise inteligente</h2>

@@ -8,6 +8,7 @@ from urllib.parse import parse_qs,quote,urlencode,urljoin,urlparse
 from urllib.request import Request as UrlRequest,urlopen
 from collections import defaultdict
 from datetime import datetime,timedelta,timezone
+from decimal import Decimal,InvalidOperation,ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from cryptography.fernet import Fernet
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.6"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.7.7"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -320,7 +321,11 @@ class IdeaIn(BaseModel):
  anexo_ocr:str=Field(default="",max_length=12000)
 class ThemeIn(BaseModel):theme:str
 @app.get("/health")
-def health():return {"ok":True,"sistema":"IDEIA TECNOLOGIA Central de Ofertas","versao":VERSAO}
+def health():
+ try:
+  with Session() as s:s.execute(text("SELECT 1"))
+ except Exception:return JSONResponse(status_code=503,content={"ok":False,"versao":VERSAO,"banco":"indisponível"})
+ return {"ok":True,"sistema":"IDEIA TECNOLOGIA Central de Ofertas","versao":VERSAO,"banco":"conectado"}
 @app.get("/")
 def home():return FileResponse(BASE/"static/index.html")
 # Logomarca Ideia Shop enviada pelo Renilson (27/12), servida em /logo-ideia-shop.jpg
@@ -2905,13 +2910,14 @@ AFILIADOS_INFO={
  "quando":"Após o prazo de garantia, conforme as regras da Monetizze.",
  "comunicacao":"Painel Monetizze e e-mail da conta."}}
 class AfiliadoStatusIn(BaseModel):status_cadastro:str;affiliate_id:str=""
-class PagamentoAfiliadoIn(BaseModel):marketplace:str;amount:float;description:str=""
+class PagamentoAfiliadoIn(BaseModel):marketplace:str;amount:float;description:str="";transaction_id:str=""
 def _painel_afiliados(s,tid):
  rows={r.marketplace:r for r in s.query(Integration).filter_by(tenant_id=tid).all()}
  ofertas=s.query(Offer).filter_by(tenant_id=tid,active=1).all()
  cliques={}
  for c in s.query(Click).filter_by(tenant_id=tid).all():cliques[c.offer_id]=cliques.get(c.offer_id,0)+1
  fin=s.query(Finance).filter_by(tenant_id=tid,kind="comissao").all()
+ repasses=s.query(Finance).filter_by(tenant_id=tid,kind="repasse").all()
  items=[]
  for m,info in AFILIADOS_INFO.items():
   ofs=[o for o in ofertas if o.marketplace==m and _oferta_divulgavel(o)]
@@ -2930,11 +2936,14 @@ def _painel_afiliados(s,tid):
    "ofertas_ativas":len(ofs),"cliques":sum(cliques.get(o.id,0) for o in ofs),
    "estimada_catalogo":round(sum(float(o.price or 0)*float(o.commission_rate or 0)/100 for o in ofs),2),
    "pendentes":soma("pendente"),"aprovadas":soma("aprovada"),
-   "recebidas":soma("recebida"),"canceladas":soma("cancelada"),
-   "ultimo_erro":(r.last_error if r else "") or ""})
+   "recebidas":soma("recebida"),"canceladas":soma("cancelada"),"repasses_nao_conciliados":round(sum(float(z.amount or 0) for z in repasses if z.marketplace==m),2),
+   "ultimo_erro":(r.last_error if r else "") or "",
+   "conciliacao":("estimativas + fechamentos validados (informe Validation ID)" if m=="Shopee" else
+    "transações, validações e ajustes por API" if m=="Awin" else "relatório CSV com ID da transação"),
+   "api_credencial":bool(teste and teste["credenciais_salvas"])})
  tot=lambda k:round(sum(i[k] for i in items),2)
  return {"items":items,"resumo":{"pendentes":tot("pendentes"),"aprovadas":tot("aprovadas"),
-  "recebidas":tot("recebidas"),"canceladas":tot("canceladas"),
+  "recebidas":tot("recebidas"),"canceladas":tot("canceladas"),"repasses_nao_conciliados":tot("repasses_nao_conciliados"),
   "estimada_catalogo":tot("estimada_catalogo"),"cliques":sum(i["cliques"] for i in items),
   "ofertas_ativas":sum(i["ofertas_ativas"] for i in items)},
   "aviso":"Quem paga é cada plataforma, direto na sua conta de afiliado dela (no Mercado Livre, na conta Mercado Pago vinculada). Não precisa cadastrar API do Mercado Pago na Central para receber. A plataforma confirma a venda e avisa no painel oficial dela (e por app/e-mail); aqui você acompanha ofertas, cliques e os valores importados ou registrados, sem simulação."}
@@ -2960,10 +2969,22 @@ def painel_afiliados_pagamento(b:PagamentoAfiliadoIn,authorization:str|None=Head
  if b.marketplace not in AFILIADOS_INFO:raise HTTPException(400,"Plataforma inválida")
  if not math.isfinite(b.amount) or b.amount<=0:raise HTTPException(400,"Informe o valor que caiu na sua conta.")
  with Session() as s:
-  r=Finance(tenant_id=tenant(p),kind="comissao",marketplace=b.marketplace,
-   description=(b.description.strip() or f"Pagamento de comissão recebido — {b.marketplace}")[:240],
+  tid=tenant(p);ext=b.transaction_id.strip();valor=_valor_comissao(b.amount)
+  if valor is None:raise HTTPException(400,"Valor inválido.")
+  if ext:
+   _travar_repasse(s,tid,b.marketplace)
+   rows=s.query(Finance).filter_by(tenant_id=tid,kind="comissao",marketplace=b.marketplace,external_id=ext).all()
+   if len(rows)!=1:raise HTTPException(409,"Localize o ID exato em um relatório antes de registrar o recebimento.")
+   r=rows[0]
+   if r.status not in ("aprovada","recebida") or _valor_comissao(r.amount)!=valor:
+    raise HTTPException(409,"Pagamento não corresponde à comissão aprovada; confira o extrato e o relatório.")
+   r.status="recebida";_audit(s,p,"recebimento conciliado",f"{b.marketplace}: {ext}");s.commit()
+   return {"id":r.id,"ok":True,"conciliado":True}
+  # A deposit without transaction ID is a pending allocation, not a new sale.
+  r=Finance(tenant_id=tid,kind="repasse",marketplace=b.marketplace,
+   description=(b.description.strip() or f"Repasse sem conciliação — {b.marketplace}")[:240],
    amount=round(float(b.amount),2),status="recebida",source="manual-painel-afiliados")
-  s.add(r);s.commit();return {"id":r.id,"ok":True}
+  s.add(r);s.commit();return {"id":r.id,"ok":True,"conciliado":False}
 
 @app.get("/api/planos")
 def planos(authorization:str|None=Header(None)):
@@ -4825,6 +4846,10 @@ def financeiro_importar(b:ImportIn,authorization:str|None=Header(None)):
    status=(row.get("status") or "pendente").strip();campaign=(row.get("campaign") or row.get("campanha") or "")[:160]
    product=(row.get("product") or row.get("produto") or "")[:240];ext=(row.get("external_id") or row.get("id") or row.get("pedido") or "").strip()[:160]
    data=(row.get("date") or row.get("data") or "").strip()
+   if kind=="comissao" and ext and market in AFILIADOS_INFO:
+    if _valor_comissao(amount) is None or status not in ("pendente","aprovada","recebida","cancelada"):ignored+=1;continue
+    novo=_upsert_financeiro_auto(s,tid,market,ext,desc,amount,status,product,fonte="relatório importado")
+    created+=int(novo);duplicados+=int(not novo);continue
    dedupe=hashlib.sha256(f"{tid}|{ext or desc}|{market}|{amount:.2f}|{status}|{product}|{campaign}|{data}".encode()).hexdigest()
    if s.query(Finance).filter_by(tenant_id=tid,dedupe_key=dedupe).first():duplicados+=1;continue
    s.add(Finance(tenant_id=tid,kind=kind,marketplace=market,description=desc[:240],amount=amount,
@@ -5153,15 +5178,81 @@ def _upsert_oferta_auto(s,tid,marketplace,dados):
  o.marketplace=marketplace;o.active=1;o.group_key=o.group_key or slugify(o.title)
  o.updated_at=now();s.add(o);s.flush()
  return o,novo
-def _upsert_financeiro_auto(s,tid,marketplace,ext,descricao,valor,status,produto=""):
- dedupe=hashlib.sha256(f"{tid}|{marketplace}|{ext}".encode()).hexdigest()
- r=s.query(Finance).filter_by(tenant_id=tid,dedupe_key=dedupe).first()
- novo=r is None
- if novo:r=Finance(tenant_id=tid,kind="comissao",marketplace=marketplace,dedupe_key=dedupe,external_id=str(ext)[:160])
- if not novo and (r.status in ("aprovada","recebida","cancelada") and status=="pendente" or r.status=="recebida" and status=="aprovada"):return False
- r.description=str(descricao)[:240];r.amount=round(float(valor or 0),2);r.status=status
- r.source=f"{marketplace} API oficial";r.product=str(produto or "")[:240];s.add(r);s.flush()
+def _valor_comissao(v):
+ # Never coerce absent or malformed values to zero. A decimal point or
+ # decimal comma is accepted without guessing thousands separators.
+ try:
+  raw=str(v).strip().replace(",",".")
+  if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,8})?",raw):return None
+  n=Decimal(raw)
+  if not n.is_finite() or n<0 or n>Decimal("1000000000"):return None
+  return n.quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+ except (InvalidOperation,TypeError,ValueError):return None
+def _travar_repasse(s,tid,marketplace):
+ # One ledger writer for each tenant+marketplace in PostgreSQL, including
+ # API scheduler and CSV/manual reconciliation. No change to shared tables.
+ if s.get_bind().dialect.name=="postgresql":
+  chave=int.from_bytes(hashlib.sha256(f"finance|{tid}|{marketplace}".encode()).digest()[:8],"big",signed=True)
+  s.execute(text("SELECT pg_advisory_xact_lock(:chave)"),{"chave":chave})
+def _dedupe_comissao(tid,marketplace,ext):
+ return hashlib.sha256(f"{tid}|{marketplace}|{ext}".encode()).hexdigest()
+def _upsert_financeiro_auto(s,tid,marketplace,ext,descricao,valor,status,produto="",fonte=None):
+ ext=str(ext or "").strip()
+ valor=_valor_comissao(valor)
+ if not ext or len(ext)>160 or valor is None or status not in ("pendente","aprovada","recebida","cancelada"):
+  raise HTTPException(422,"Comissão sem ID, valor ou status válido.")
+ _travar_repasse(s,tid,marketplace)
+ dedupe=_dedupe_comissao(tid,marketplace,ext)
+ linhas=s.query(Finance).filter_by(tenant_id=tid,kind="comissao",marketplace=marketplace,external_id=ext).all()
+ if len(linhas)>1:raise HTTPException(409,"Há lançamentos duplicados antigos para este ID. Revise-os antes de conciliar.")
+ r=linhas[0] if linhas else None;novo=r is None
+ if novo:r=Finance(tenant_id=tid,kind="comissao",marketplace=marketplace,dedupe_key=dedupe,external_id=ext)
+ else:r.dedupe_key=dedupe
+ # Do not downgrade validated/received balances after an estimate, and
+ # preserve explicit cancellation against a stale approved snapshot.
+ if not novo and (r.status in ("aprovada","recebida","cancelada") and status=="pendente" or
+    r.status=="recebida" and status=="aprovada" or r.status=="cancelada" and status=="aprovada"):return False
+ r.description=str(descricao)[:240];r.amount=float(valor);r.status=status
+ r.source=fonte or f"{marketplace} API oficial";r.product=str(produto or "")[:240];s.add(r);s.flush()
  return novo
+class ConciliarRelatorioIn(BaseModel):
+ marketplace:str;csv:str=Field(max_length=1000000);confirmar:bool=False
+@app.post("/api/painel-afiliados/conciliar")
+def conciliar_relatorio(b:ConciliarRelatorioIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p)
+ if b.marketplace not in AFILIADOS_INFO:raise HTTPException(400,"Marketplace inválido.")
+ raw=b.csv.lstrip("\ufeff").strip()
+ if not raw:raise HTTPException(400,"Selecione o relatório CSV.")
+ # Explicit normalized layout; no guessing partner headers or currencies.
+ sep=";" if ";" in raw.splitlines()[0] else ","
+ reader=csv.DictReader(io.StringIO(raw),delimiter=sep)
+ campos={"id_transacao","valor","status","moeda"}
+ if not campos.issubset(set(reader.fieldnames or [])):raise HTTPException(400,"Use o modelo: id_transacao;valor;status;moeda")
+ registros={};erros=[]
+ for i,row in enumerate(reader,2):
+  if i>5001:raise HTTPException(400,"Limite de 5.000 transações por relatório.")
+  ext=str(row.get("id_transacao") or "").strip();valor=_valor_comissao(row.get("valor"))
+  st=str(row.get("status") or "").strip().lower();moeda=str(row.get("moeda") or "").strip().upper()
+  if not ext or len(ext)>160 or valor is None or moeda!="BRL" or st not in ("pendente","aprovada","recebida","cancelada") or None in row:
+   erros.append(f"Linha {i}: ID, valor, status ou moeda inválido.");continue
+  item=(valor,st)
+  if ext in registros and registros[ext]!=item:erros.append(f"Linha {i}: mesmo ID com informações conflitantes.");continue
+  registros[ext]=item
+ if erros:raise HTTPException(422,"Relatório não importado. "+" ".join(erros[:8]))
+ if not registros:raise HTTPException(400,"O relatório não contém transações.")
+ with Session() as s:
+  novos=existentes=0
+  for ext,(valor,st) in registros.items():
+   dedupe=_dedupe_comissao(tid,b.marketplace,ext)
+   if s.query(Finance).filter_by(tenant_id=tid,kind="comissao",marketplace=b.marketplace,external_id=ext).first():existentes+=1
+   else:novos+=1
+  if b.confirmar:
+   _travar_repasse(s,tid,b.marketplace)
+   for ext,(valor,st) in sorted(registros.items()):
+    _upsert_financeiro_auto(s,tid,b.marketplace,ext,"Comissão conciliada por relatório informado pelo usuário",valor,st,fonte="relatório importado")
+   _audit(s,p,"conciliar relatório",f"{b.marketplace}: {len(registros)} transações");s.commit()
+  return {"ok":True,"confirmado":b.confirmar,"registros":len(registros),"novos":novos,"existentes":existentes,
+   "aviso":"Conciliação por ID; valores de relatório fornecido pelo usuário, não verificação bancária automática."}
 # ---------- Shopee Affiliate Open API (GraphQL assinado SHA-256) ----------
 SHOPEE_ENDPOINT=os.environ.get("SHOPEE_AFFILIATE_ENDPOINT","https://open-api.affiliate.shopee.com.br/graphql")
 def _shopee_assinatura(app_id,secret,payload,timestamp):
@@ -5231,26 +5322,47 @@ def _shopee_importar(s,tid,cred,cfg,limite=50):
  # ofertas ausentes/filtradas; só vencimento explícito desativa oferta.
  return {"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"expiradas":0,"recebidos":len(nodes)}
 
-def _shopee_conversoes(s,tid,cred,dias=30):
- fim=int(time.time());inicio=fim-dias*86400;scroll="";criados=atualizados=0
- for _ in range(5):
-  q=("{ conversionReport(purchaseTimeStart:%d,purchaseTimeEnd:%d,limit:100,scrollId:%s) "
-     "{ nodes { checkoutId purchaseTime estimatedTotalCommission grossCommission cappedCommission "
-     "totalBrandCommission } pageInfo { scrollId hasNextPage } } }")%(inicio,fim,_gql_str(scroll))
-  data=_shopee_graphql(cred,q);conn=data.get("conversionReport")
+def _shopee_relatorio(cred,operacao,argumentos,campos):
+ scroll="";vistos=set();rows=[]
+ for _ in range(50):
+  args=argumentos+",limit:100"+(",scrollId:"+_gql_str(scroll) if scroll else "")
+  q="{ "+operacao+"("+args+") { nodes { "+campos+" } pageInfo { scrollId hasNextPage } } }"
+  data=_shopee_graphql(cred,q);conn=data.get(operacao)
   if not isinstance(conn,dict) or not isinstance(conn.get("nodes"),list) or not isinstance(conn.get("pageInfo"),dict):
-   raise HTTPException(502,"A Shopee não retornou um relatório de conversões válido.")
-  for n in conn.get("nodes") or []:
-   ext=str(n.get("checkoutId") or "")
-   if not ext:continue
-   valor=_num(n.get("estimatedTotalCommission") if n.get("estimatedTotalCommission") is not None else n.get("grossCommission"))
-   novo=_upsert_financeiro_auto(s,tid,"Shopee",ext,
-    "Comissão Shopee (conversionReport oficial; valor estimado até validação da Shopee)",valor,"pendente")
-   criados+=1 if novo else 0;atualizados+=0 if novo else 1
-  info=conn.get("pageInfo") or {};scroll=str(info.get("scrollId") or "")
-  if not info.get("hasNextPage") or not scroll:break
-  time.sleep(0.35)
+   raise HTTPException(502,"A Shopee não retornou um relatório válido.")
+  rows.extend(conn["nodes"]);info=conn["pageInfo"]
+  if not info.get("hasNextPage"):return rows
+  scroll=str(info.get("scrollId") or "")
+  if not scroll or scroll in vistos:raise HTTPException(502,"Paginação incompleta no relatório Shopee.")
+  vistos.add(scroll)
+ raise HTTPException(502,"Relatório Shopee ultrapassou limite seguro de páginas; reduza o período.")
+def _shopee_conversoes(s,tid,cred,dias=30):
+ fim=int(time.time());inicio=fim-dias*86400
+ rows=_shopee_relatorio(cred,"conversionReport",f"purchaseTimeStart:{inicio},purchaseTimeEnd:{fim}","conversionId totalCommission")
+ criados=atualizados=0;vistos={}
+ for n in rows:
+  ext=str(n.get("conversionId") or "").strip();valor=_valor_comissao(n.get("totalCommission"))
+  if not ext or valor is None:raise HTTPException(502,"Conversão Shopee sem ID ou comissão estimada válida.")
+  if ext in vistos and vistos[ext]!=valor:raise HTTPException(502,"Conversões Shopee com IDs conflitantes.")
+  vistos[ext]=valor
+ for ext,valor in sorted(vistos.items()):
+  novo=_upsert_financeiro_auto(s,tid,"Shopee",ext,"Comissão Shopee estimada — aguardando validação",valor,"pendente")
+  criados+=int(novo);atualizados+=int(not novo)
  return {"criados":criados,"atualizados":atualizados}
+def _shopee_validadas(s,tid,cred,ids):
+ criados=atualizados=0;vistos={}
+ for validation_id in ids:
+  if not str(validation_id).isdigit() or len(str(validation_id))>19:raise HTTPException(400,"Validation ID da Shopee deve ser numérico.")
+  rows=_shopee_relatorio(cred,"validatedReport",f"validationId:{int(validation_id)}","conversionId netCommission")
+  for n in rows:
+   ext=str(n.get("conversionId") or "").strip();valor=_valor_comissao(n.get("netCommission"))
+   if not ext or valor is None:raise HTTPException(502,"Relatório validado sem ID ou valor líquido confirmado.")
+   if ext in vistos and vistos[ext]!=valor:raise HTTPException(502,"Relatórios validados conflitantes; confira os fechamentos.")
+   vistos[ext]=valor
+ for ext,valor in sorted(vistos.items()):
+  novo=_upsert_financeiro_auto(s,tid,"Shopee",ext,"Comissão validada no fechamento oficial Shopee",valor,"aprovada")
+  criados+=int(novo);atualizados+=int(not novo)
+ return {"criados":criados,"atualizados":atualizados,"fechamentos":len(ids)}
 def _shopee_link(cred,url,sub_ids):
  subs=[re.sub(r"[^A-Za-z0-9]","",str(x))[:50] for x in (sub_ids or []) if re.sub(r"[^A-Za-z0-9]","",str(x))][:5]
  arg=f"originUrl:{_gql_str(url)}"+(f",subIds:{json.dumps(subs)}" if subs else "")
@@ -5372,34 +5484,37 @@ def _amazon_importar(s,tid,cred,cfg,limite=10):
 def _awin_chamada(cred,caminho):
  pub=str(cred.get("publisher_id") or "").strip();token_api=str(cred.get("api_token") or cred.get("token") or "").strip()
  if not pub or not token_api:raise HTTPException(400,"Cadastre Publisher ID e token da API Awin antes de conectar.")
- try:status,data=_http_json(f"https://api.awin.com/accounts/{quote(pub,safe='')}{caminho}",
+ try:status,data=_http_json(f"https://api.awin.com/publishers/{quote(pub,safe='')}{caminho}",
   headers={"Authorization":f"Bearer {token_api}","Accept":"application/json"})
  except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a API da Awin agora: {e}")
  if status>=400:raise HTTPException(502,f"A Awin recusou a chamada (HTTP {status}). Confira Publisher ID e token.")
  return data
+def _awin_transacoes(cred,dias=30):
+ fim=now();inicio=fim-timedelta(days=min(30,max(1,dias)))
+ common="/transactions/?"+_urlencode({"startDate":inicio.strftime("%Y-%m-%dT00:00:00"),"endDate":fim.strftime("%Y-%m-%dT%H:%M:%S"),"timezone":"UTC"})
+ dados={}
+ for tipo in ("transaction","validation","amendment"):
+  transacoes=_awin_chamada(cred,common+"&dateType="+tipo)
+  if isinstance(transacoes,dict):transacoes=transacoes.get("transactions")
+  if not isinstance(transacoes,list):raise HTTPException(502,"A Awin não retornou uma lista de transações válida.")
+  for row in transacoes:
+   ext=str(row.get("id") or row.get("transactionId") or "").strip()
+   if not ext:raise HTTPException(502,"Awin retornou transação sem identificador.")
+   dados[ext]=row
+ return dados
 def _awin_sincronizar(s,tid,cred,dias=30):
  programas=_awin_chamada(cred,"/programmes?relationship=joined")
- fim=now();inicio=fim-timedelta(days=dias)
- caminho=("/transactions/?startDate="+quote(inicio.strftime("%Y-%m-%dT00:00:00"),safe="")
-  +"&endDate="+quote(fim.strftime("%Y-%m-%dT23:59:59"),safe="")
-  +"&timezone=America%2FFortaleza&dateType=transaction")
- transacoes=_awin_chamada(cred,caminho)
- if isinstance(transacoes,dict):transacoes=transacoes.get("transactions") or []
- criados=atualizados=0
- for t in transacoes if isinstance(transacoes,list) else []:
-  ext=str(t.get("id") or t.get("transactionId") or "")
-  if not ext:continue
-  moeda=t.get("commissionAmount") or {}
-  if moeda.get("currency") and moeda["currency"]!="BRL":continue
-  valor=_num(moeda.get("amount"))
-  status_bruto=str(t.get("commissionStatus") or "").lower()
-  status="aprovada" if status_bruto in ("approved","paid") else ("cancelada" if status_bruto in ("declined","cancelled","canceled") else "pendente")
+ if not isinstance(programas,list):raise HTTPException(502,"Awin não retornou a lista de programas.")
+ dados=_awin_transacoes(cred,dias);criados=atualizados=ignorados=0
+ for ext,t in sorted(dados.items()):
+  moeda=t.get("commissionAmount") or {};valor=_valor_comissao(moeda.get("amount"))
+  bruto=str(t.get("commissionStatus") or "").lower()
+  status={"pending":"pendente","approved":"aprovada","declined":"cancelada","deleted":"cancelada"}.get(bruto)
+  if moeda.get("currency")!="BRL" or valor is None or not status:ignorados+=1;continue
   novo=_upsert_financeiro_auto(s,tid,"Awin",ext,
-   f"Comissão Awin oficial (anunciante {t.get('advertiserId') or ''})",valor,status,
-   str(t.get("productId") or ""))
-  criados+=1 if novo else 0;atualizados+=0 if novo else 1
- return {"programas_aprovados":len(programas) if isinstance(programas,list) else 0,
-  "criados":criados,"atualizados":atualizados}
+   f"Comissão Awin oficial (anunciante {t.get('advertiserId') or ''})",valor,status,str(t.get("productId") or ""))
+  criados+=int(novo);atualizados+=int(not novo)
+ return {"programas_aprovados":len(programas),"criados":criados,"atualizados":atualizados,"ignorados":ignorados,"parcial":bool(ignorados)}
 # ---------- Hotmart API oficial ----------
 def _hotmart_token(cred):
  cid=str(cred.get("client_id") or "").strip();csecret=str(cred.get("client_secret") or "").strip()
@@ -5416,12 +5531,13 @@ def _hotmart_token(cred):
 def _hotmart_sincronizar(s,tid,cred,dias=30):
  token_api=_hotmart_token(cred);fim=int(time.time()*1000);inicio=fim-dias*86400000
  url=(f"https://developers.hotmart.com/payments/api/v1/sales/history?start_date={inicio}"
-      f"&end_date={fim}&max_results=100")
+      f"&end_date={fim}&max_results=100&commission_as=AFFILIATE")
  try:status,data=_http_json(url,headers={"Authorization":f"Bearer {token_api}","Accept":"application/json"})
  except (URLError,TimeoutError,OSError) as e:raise HTTPException(502,f"Não consegui falar com a Hotmart agora: {e}")
  if status>=400:raise HTTPException(502,f"A Hotmart recusou o histórico de vendas (HTTP {status}).")
- itens=(data.get("items") or []) if isinstance(data,dict) else []
- criados=atualizados=0
+ itens=data.get("items") if isinstance(data,dict) else None
+ if not isinstance(itens,list):raise HTTPException(502,"A Hotmart não retornou histórico válido.")
+ criados=atualizados=ignorados=0
  for item in itens:
   compra=item.get("purchase") or {};produto=(item.get("product") or {}).get("name") or ""
   ext=str(compra.get("transaction") or "")
@@ -5429,7 +5545,7 @@ def _hotmart_sincronizar(s,tid,cred,dias=30):
   comissao=compra.get("commission")
   # Histórico de vendas nem sempre inclui a comissão individual do afiliado:
   # não transformar ausência em uma comissão oficial de R$ 0.
-  if not isinstance(comissao,dict) or comissao.get("value") is None or comissao.get("currency_code",comissao.get("currency_value",""))!="BRL":continue
+  if compra.get("commission_as")!="AFFILIATE" or not isinstance(comissao,dict) or _valor_comissao(comissao.get("value")) is None or comissao.get("currency_code",comissao.get("currency_value",""))!="BRL":ignorados+=1;continue
   valor=_num(comissao["value"])
   bruto=str(compra.get("status") or "").upper()
   status="aprovada" if bruto in ("APPROVED","COMPLETE","COMPLETED") else (
@@ -5437,13 +5553,13 @@ def _hotmart_sincronizar(s,tid,cred,dias=30):
   novo=_upsert_financeiro_auto(s,tid,"Hotmart",ext,
    "Comissão Hotmart oficial (histórico de vendas)",valor,status,str(produto))
   criados+=1 if novo else 0;atualizados+=0 if novo else 1
- return {"criados":criados,"atualizados":atualizados,"vendas_lidas":len(itens)}
+ return {"criados":criados,"atualizados":atualizados,"vendas_lidas":len(itens),"ignorados":ignorados,"parcial":bool(ignorados or (data.get("page_info") or {}).get("next_page_token")),"aviso":"Histórico não comprova pagamentos; use relatório de comissões com ID para conciliar."}
 
 # ---------- Endpoints dos marketplaces automáticos ----------
 class CredAutoIn(BaseModel):campos:dict={}
 class ConfigAutoIn(BaseModel):
  auto_sync:int=0;interval_minutes:int=30;keyword:str="";category_id:str="";category_name:str=""
- min_price:float=0;max_price:float=0;min_discount:float=0;min_commission:float=0;limit:int=50;sort_type:int=2
+ min_price:float=0;max_price:float=0;min_discount:float=0;min_commission:float=0;limit:int=50;sort_type:int=2;validation_ids:list[str]|None=None
 class LinkAutoIn(BaseModel):url:str=Field(max_length=2000);sub_ids:list[str]=[]
 class DivulgarMelhoresIn(BaseModel):channel:str="WhatsApp Business";quantity:int=3;scheduled_at:str=""
 def _auto_status(s,tid,marketplace):
@@ -5460,7 +5576,7 @@ def _auto_status(s,tid,marketplace):
   "ultimo_erro":(r.last_error or "") if r else "","ultimo_teste":r.last_test_at.isoformat() if r and r.last_test_at else None,
   "auto_sync":bool(cfg_row.auto_sync),"interval_minutes":cfg_row.interval_minutes or 30,
   "config":{k:cfg.get(k,"") for k in ("keyword","category_id","category_name","min_price","max_price",
-   "min_discount","min_commission","limit","sort_type")},
+   "min_discount","min_commission","limit","sort_type","validation_ids")},
   "ultima_sincronizacao":cfg_row.last_sync_at.isoformat() if cfg_row.last_sync_at else None,
   "proxima_sincronizacao":cfg_row.next_sync_at.isoformat() if cfg_row.next_sync_at else None,
   "ultimo_status_sync":cfg_row.last_status or "nunca sincronizado",
@@ -5503,6 +5619,10 @@ def auto_config(marketplace:str,b:ConfigAutoIn,authorization:str|None=Header(Non
   cfg.update({"keyword":b.keyword[:120],"category_id":b.category_id[:40],"category_name":b.category_name[:100],
    "min_price":max(0,b.min_price),"max_price":max(0,b.max_price),"min_discount":max(0,min(100,b.min_discount)),
    "min_commission":max(0,min(100,b.min_commission)),"limit":max(1,min(200,b.limit)),"sort_type":b.sort_type})
+  if b.validation_ids is not None and marketplace=="Shopee":
+   ids=list(dict.fromkeys(str(x).strip() for x in b.validation_ids if str(x).strip()))
+   if len(ids)>12 or any(not x.isdigit() or len(x)>19 for x in ids):raise HTTPException(400,"Informe até 12 Validation IDs numéricos da Shopee.")
+   cfg["validation_ids"]=ids
   row.config=json.dumps(cfg);row.auto_sync=1 if b.auto_sync else 0
   row.interval_minutes=max(30,min(1440,b.interval_minutes))
   if row.auto_sync and not row.next_sync_at:row.next_sync_at=now()+timedelta(minutes=row.interval_minutes)
@@ -5512,16 +5632,18 @@ def auto_config(marketplace:str,b:ConfigAutoIn,authorization:str|None=Header(Non
 def _testar_auto(s,tid,marketplace):
  cred,r=_credenciais(s,tid,marketplace)
  if marketplace=="Shopee":
-  _shopee_produtos(cred,{"keyword":"teste"},1);detalhe="productOfferV2 respondeu na API oficial GraphQL da Shopee."
+  _shopee_produtos(cred,{"keyword":"teste"},1);detalhe="Catálogo productOfferV2 respondeu. A validar: conversões e fechamentos no painel financeiro."
  elif marketplace=="AliExpress":
   _ali_produtos(cred,{"keyword":"teste"},1);detalhe="aliexpress.affiliate.product.query respondeu na API oficial."
  elif marketplace=="Amazon":
   _amazon_busca(cred,{"keyword":"teste"},1);detalhe="SearchItems da Creators API respondeu com sua Partner Tag."
  elif marketplace=="Awin":
   programas=_awin_chamada(cred,"/programmes?relationship=joined")
-  detalhe=f"API Awin respondeu: {len(programas) if isinstance(programas,list) else 0} programa(s) aprovado(s)."
+  if not isinstance(programas,list):raise HTTPException(502,"A Awin não retornou programas válidos.")
+  transacoes=_awin_transacoes(cred,1)
+  detalhe=f"API Awin respondeu: {len(programas)} programa(s) e consulta de transações autorizada ({len(transacoes)} resultado(s))."
  elif marketplace=="Hotmart":
-  _hotmart_token(cred);detalhe="OAuth da Hotmart aceitou Client ID/Secret."
+  _hotmart_token(cred);detalhe="OAuth da Hotmart aceitou Client ID/Secret; isso não comprova acesso às comissões."
  else:raise HTTPException(400,f"{marketplace} é manual honesto: sem API pública de afiliado para testar.")
  if r:r.status="conectado";r.last_test_at=now();r.last_error="";s.add(r)
  _log_sync(s,tid,marketplace,"teste de conexão","ok",detalhe)
@@ -5552,15 +5674,23 @@ def _sincronizar_auto(s,tid,marketplace,kind="sincronização"):
   except HTTPException:
    out["conversoes"]={"status":"erro","aviso":"Relatório de conversões não validado; confira permissão na Shopee."}
    out["parcial"]=True
+  ids=cfg.get("validation_ids") or []
+  if ids:
+   try:
+    with s.begin_nested():out["validadas"]=_shopee_validadas(s,tid,cred,ids)
+   except HTTPException:
+    out["validadas"]={"status":"erro","aviso":"Verifique o Validation ID e a permissão do relatório validado."};out["parcial"]=True
+  else:
+   out["validadas"]={"status":"pendente","aviso":"Informe o Validation ID do fechamento Shopee para aprovar comissões."};out["parcial"]=True
  elif marketplace=="AliExpress":out=_ali_importar(s,tid,cred,cfg,limite)
  elif marketplace=="Amazon":out=_amazon_importar(s,tid,cred,cfg,min(10,limite))
  elif marketplace=="Awin":
-  out=_awin_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
+  out=_awin_sincronizar(s,tid,cred);out.setdefault("ignorados",0);out.setdefault("expiradas",0)
  elif marketplace=="Hotmart":
-  out=_hotmart_sincronizar(s,tid,cred);out.update({"ignorados":0,"expiradas":0})
+  out=_hotmart_sincronizar(s,tid,cred);out.setdefault("ignorados",0);out.setdefault("expiradas",0)
  else:raise HTTPException(400,f"{marketplace} é manual honesto: cole o link oficial no topo de Minhas ofertas.")
  if r:
-  r.status="catálogo ok — conversões pendentes" if out.get("parcial") else "conectado"
+  r.status="parcial — relatórios pendentes" if out.get("parcial") else "conectado"
   r.last_test_at=now();r.last_error="Relatório de conversões não validado." if out.get("parcial") else "";s.add(r)
  row.last_sync_at=now();row.last_status="parcial" if out.get("parcial") else "ok"
  row.next_sync_at=now()+timedelta(minutes=max(30,row.interval_minutes or 30));s.add(row)
@@ -5584,7 +5714,7 @@ def auto_sincronizar(marketplace:str,authorization:str|None=Header(None)):
    raise HTTPException(502,detalhe)
   _audit(s,p,"sincronizar marketplace",marketplace);s.commit()
   return {"ok":True,"semaforo":"amarelo" if out.get("parcial") else "verde",**out,
-   "aviso":"Catálogo sincronizado, mas conversões não validadas. Verifique a permissão do relatório." if out.get("parcial") else "Dados vindos da API oficial. Comissão pendente só vira aprovada após validação do parceiro."}
+   "aviso":"Dados parciais. Confira os relatórios, permissões e histórico de sincronização." if out.get("parcial") else "Dados vindos da API oficial. Comissão pendente só vira aprovada após validação do parceiro."}
 @app.post("/api/marketplaces-auto/{marketplace}/link")
 def auto_link(marketplace:str,b:LinkAutoIn,authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
