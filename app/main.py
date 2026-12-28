@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.1"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.2"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3379,13 +3379,13 @@ def rafael(texto):
         return ("Facebook + Instagram automático é pela conexão oficial Meta: "
                 "abra Redes sociais e use o cartão azul 📘📸 no topo. "
                 "1) Instagram precisa ser profissional e estar vinculado à "
-                "Página do Facebook no Meta Business Suite. 2) Crie/abra o "
-                "app em developers.facebook.com e gere o token de acesso da "
-                "Página com as permissões pages_manage_posts, "
-                "pages_read_engagement, instagram_basic e "
-                "instagram_content_publish. 3) Cole na Central só o ID da "
-                "Página e o token (nunca aqui no chat; fica cifrado no "
-                "servidor), salve e toque em Testar conexão real. Verde só "
+                "Página do Facebook no Meta Business Suite. 2) No celular, "
+                "use o token de usuário do sistema: Configurações da "
+                "empresa > Usuários > Usuários do sistema, atribua app, "
+                "Página e Instagram, gere o token sem expiração com as "
+                "permissões do cartão e cole só dentro da Central. "
+                "Também existem Conectar com Facebook (OAuth) e o token "
+                "manual da Página. Verde só "
                 "quando a Meta confirma Página e Instagram. Depois disso, "
                 "Divulgar TODOS agenda e a Central posta sozinha no "
                 "horário; o log mostra enviado ou o erro exato. Status do "
@@ -4402,6 +4402,8 @@ class MetaAppIn(BaseModel):
  app_id:str="";app_secret:str=""
 class MetaEscolherIn(BaseModel):
  page_id:str=""
+class MetaTokenSistemaIn(BaseModel):
+ token:str=""
 META_REDIRECT_URI="https://central-ofertas-ideia.onrender.com/api/meta/callback"
 META_SCOPES=["pages_manage_posts","pages_read_engagement","pages_show_list","instagram_basic","instagram_content_publish","business_management"]
 META_GUIA=[
@@ -4412,6 +4414,11 @@ META_GUIA=[
  "5) Conectado: em Criar divulgação marque Facebook/Instagram e use Divulgar TODOS — a Central agenda e posta sozinha no horário, com log de enviado/erro. Instagram exige foto pública do produto.",
  "Alternativa manual: os campos de ID/token da Página continuam abaixo, para quem já tem token da Página.",
  "Status do WhatsApp: a Meta não libera nenhum sistema postar no Status automaticamente. Continua manual (1 toque seu); conexão não-oficial por QR arrisca banir o número e não é usada aqui."]
+META_GUIA_TOKEN_SISTEMA=[
+ "Configurações da empresa → Usuários → Usuários do sistema → adicionar Ideia Shop.",
+ "Atribuir o app Ideia Shop, a Página Ideia Shop e o Instagram conexcell_cx ao usuário do sistema.",
+ "Gerar token sem expiração com pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish e business_management.",
+ "Copiar o token e colar aqui dentro da Central (nunca no chat/print). Ele fica cifrado só no servidor."]
 def _meta_row(s,tid,platform):
  return s.query(SocialAccount).filter_by(tenant_id=tid,platform=platform).first()
 def _meta_cred(s,tid):
@@ -4434,6 +4441,7 @@ def _meta_estado(s,tid):
  return {"facebook":d(fb),"instagram":d(ig),"credenciais_salvas":bool(cred.get("page_access_token")),
  "page_id":cred.get("page_id",""),"ig_user_id":cred.get("ig_user_id",""),
  "app_id":cred.get("app_id","") or ("2329442354295050" if tid==0 else ""),"app_secret_salvo":bool(cred.get("app_secret")),
+ "token_sistema_salvo":bool(cred.get("system_user_token")),"guia_token_sistema":META_GUIA_TOKEN_SISTEMA,
  "redirect_uri":META_REDIRECT_URI,"oauth_paginas":[{"id":str(x.get("id","")),"name":x.get("name",""),
   "instagram":((x.get("instagram_business_account") or {}).get("username") or "")} for x in pend],
  "conectado":bool(fb and fb.status=="conectado"),"instagram_conectado":bool(ig and ig.status=="conectado"),
@@ -4631,6 +4639,53 @@ def meta_app_put(b:MetaAppIn,authorization:str|None=Header(None)):
   _meta_salvar_cred(s,tid,cred,"app Meta salvo — aguardando conectar com Facebook")
   _audit(s,p,"meta app oauth","app_id salvo; secret cifrado");s.commit()
   return {"ok":True,"status":"App Meta salvo cifrado — agora toque em Conectar com Facebook","meta":_meta_estado(s,tid)}
+@app.post("/api/redes-sociais/meta/token-sistema")
+def meta_token_sistema(b:MetaTokenSistemaIn,authorization:str|None=Header(None)):
+ p=auth(authorization);tid=tenant(p);token=(b.token or "").strip()
+ if not token:raise HTTPException(400,"Cole o token de usuário do sistema da Meta só aqui dentro (nunca no chat/print).")
+ with Session() as s:
+  cred=_meta_cred(s,tid)
+  try:
+   _meta_graph("GET","me",token,{"fields":"id,name"})
+   contas=_meta_graph("GET","me/accounts",token,
+    {"fields":"id,name,access_token,tasks,instagram_business_account{id,username,name}","limit":"100"})
+  except HTTPException as e:
+   detalhe=str(e.detail)
+   if "código 190" in detalhe or "invalid" in detalhe.lower() or "inválid" in detalhe.lower():
+    msg="Token de usuário do sistema inválido ou vencido. Gere um novo token sem expiração na Meta e cole aqui dentro."
+   elif any(x in detalhe for x in ("código 10","código 200","código 294","permission","permiss")):
+    msg="O token do sistema não tem permissão suficiente. Atribua app, Página e Instagram ao usuário do sistema e gere o token com todas as permissões do cartão."
+   else:
+    msg="A Meta não aceitou o token de usuário do sistema. Confira se ele foi gerado para o app Ideia Shop, com a Página e o Instagram atribuídos. Detalhe: "+detalhe
+   for platform in ("Facebook","Instagram"):
+    r=_meta_row(s,tid,platform)
+    if r and r.status!="conectado":r.status="erro na conexão Meta";r.last_error=msg[:900];r.last_test_at=now();s.add(r)
+   s.commit();raise HTTPException(502,msg)
+  pages=[x for x in (contas.get("data") or []) if x.get("id")]
+  if not pages:
+   raise HTTPException(502,"Nenhuma Página do Facebook está atribuída a esse usuário do sistema. Atribua a Página Ideia Shop e gere o token de novo.")
+  pages=[x for x in pages if x.get("access_token")]
+  if not pages:
+   raise HTTPException(502,"A Meta não devolveu o token da Página. O usuário do sistema está sem permissão na Página; atribua a Página Ideia Shop com acesso total e gere o token de novo.")
+  sem_permissao=[x for x in pages if x.get("tasks") and not ({"CREATE_CONTENT","MANAGE"} & set(x.get("tasks") or []))]
+  if len(sem_permissao)==len(pages):
+   raise HTTPException(502,"O usuário do sistema não tem permissão para publicar na Página. Atribua a Página Ideia Shop com acesso total e gere o token com pages_manage_posts.")
+  cred["system_user_token"]=token
+  if len(pages)>1:
+   cred["oauth_pending"]={"pages":pages,"expires":int(time.time())+1800,"origem":"token_sistema"}
+   _meta_salvar_cred(s,tid,cred,"aguardando escolher a Página do Facebook")
+   _audit(s,p,"meta token sistema","token cifrado; aguardando escolha da pagina");s.commit()
+   return {"ok":True,"escolher_pagina":True,"mensagem":"Token aceito ✅ Escolha abaixo a Página certa para concluir a conexão.","meta":_meta_estado(s,tid)}
+  try:estado=_meta_finalizar_pagina(s,tid,cred,pages[0])
+  except HTTPException as e:
+   for platform in ("Facebook","Instagram"):
+    r=_meta_row(s,tid,platform)
+    if r and r.status!="conectado":r.status="erro na conexão Meta";r.last_error=str(e.detail)[:900];r.last_test_at=now();s.add(r)
+   s.commit();raise
+  _audit(s,p,"meta token sistema","conectado; token cifrado");s.commit()
+  return {"ok":True,"escolher_pagina":False,"mensagem":("✅ Meta confirmou: Página "+(estado["facebook"]["account_name"] or estado["page_id"])+
+   (" e Instagram "+(estado["instagram"]["handle"] or estado["ig_user_id"])+" conectados. Já pode divulgar automático." if estado["instagram_conectado"] else
+    " conectada. Instagram ainda não apareceu vinculado à Página — vincule o Instagram profissional à Página e teste de novo.")),"meta":estado}
 @app.post("/api/redes-sociais/meta/oauth/iniciar")
 def meta_oauth_iniciar(authorization:str|None=Header(None)):
  p=auth(authorization);tid=tenant(p)
@@ -4692,9 +4747,9 @@ def meta_oauth_escolher(b:MetaEscolherIn,authorization:str|None=Header(None)):
  with Session() as s:
   cred=_meta_cred(s,tid);pend=cred.get("oauth_pending") or {}
   if float(pend.get("expires") or 0)<time.time():
-   raise HTTPException(400,"A escolha da Página venceu. Toque em Conectar com Facebook de novo.")
+   raise HTTPException(400,"A escolha da Página venceu. Conecte de novo pelo token do sistema ou pelo Facebook.")
   page=next((x for x in (pend.get("pages") or []) if str(x.get("id"))==str(b.page_id)),None)
-  if not page:raise HTTPException(400,"Página não encontrada na autorização da Meta. Conecte de novo.")
+  if not page:raise HTTPException(400,"Página não encontrada na autorização da Meta. Conecte de novo pelo token do sistema ou pelo Facebook.")
   try:estado=_meta_finalizar_pagina(s,tid,cred,page)
   except HTTPException as e:
    for platform in ("Facebook","Instagram"):

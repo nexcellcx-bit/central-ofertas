@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.1'
+ assert c.get('/health').json()['versao']=='2.8.2'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.1'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.2'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.1'
+ diag=diag.json();assert diag['versao']=='2.8.2'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -654,7 +654,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
 def test_meta_facebook_instagram_automatico_260():
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.1'
+ assert c.get('/health').json()['versao']=='2.8.2'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1061,7 +1061,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.1'
+ assert c.get('/health').json()['versao']=='2.8.2'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1146,3 +1146,70 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
  # acoes existentes preservadas no card filtrado
  for m in ['Compartilhar agora','Já compartilhei','Cancelar','Publicar automático agora']:
   assert m in html,m
+
+def test_282_meta_token_usuario_sistema(monkeypatch):
+ import app.main as main
+ from fastapi import HTTPException
+ assert c.get('/health').json()['versao']=='2.8.2'
+ html=c.get('/').text
+ for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
+  assert m in html,m
+ def novo(email,empresa,tel):
+  r=c.post('/api/cadastro',json={'nome':'Sistema','empresa':empresa,'email':email,'whatsapp':tel,'senha':'senha123','repita_senha':'senha123','desejo':'conectar meta'})
+  assert r.status_code==201,r.text
+  return {'Authorization':'Bearer '+r.json()['token']}
+ # token invalido: erro em portugues, nada conectado, token nao vaza
+ h=novo('sistema1@example.com','Loja Sistema 1','(99) 97777-6661')
+ def graph_invalido(method,path,token,params=None):
+  raise HTTPException(502,'A Meta recusou: Invalid OAuth access token (código 190).')
+ monkeypatch.setattr(main,'_meta_graph',graph_invalido)
+ bad=c.post('/api/redes-sociais/meta/token-sistema',headers=h,json={'token':'TOKEN-SISTEMA-RUIM'})
+ assert bad.status_code==502 and 'inválido' in bad.text and 'TOKEN-SISTEMA-RUIM' not in bad.text
+ assert c.get('/api/redes-sociais',headers=h).json()['meta']['conectado'] is False
+ # sem pagina atribuida
+ def graph_sem_pagina(method,path,token,params=None):
+  return {'id':'999','name':'Ideia Shop'} if path=='me' else {'data':[]}
+ monkeypatch.setattr(main,'_meta_graph',graph_sem_pagina)
+ sem=c.post('/api/redes-sociais/meta/token-sistema',headers=h,json={'token':'TOKEN-SISTEMA-SEM-PAGINA'})
+ assert sem.status_code==502 and 'Nenhuma Página' in sem.text and 'TOKEN-SISTEMA' not in sem.text
+ # uma pagina + instagram: conecta direto
+ h2=novo('sistema2@example.com','Loja Sistema 2','(99) 97777-6662')
+ def graph_uma(method,path,token,params=None):
+  if path=='me':
+   assert token=='TOKEN-SISTEMA-BOM';return {'id':'999','name':'Ideia Shop'}
+  if path=='me/accounts':
+   assert token=='TOKEN-SISTEMA-BOM'
+   return {'data':[{'id':'222','name':'Ideia Shop','access_token':'PAGE-TOKEN-SISTEMA','tasks':['CREATE_CONTENT','MANAGE'],'instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}]}
+  assert path=='222' and token=='PAGE-TOKEN-SISTEMA'
+  return {'id':'222','name':'Ideia Shop','instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}
+ monkeypatch.setattr(main,'_meta_graph',graph_uma)
+ ok=c.post('/api/redes-sociais/meta/token-sistema',headers=h2,json={'token':'TOKEN-SISTEMA-BOM'})
+ assert ok.status_code==200,ok.text
+ meta=ok.json()['meta']
+ assert meta['conectado'] is True and meta['instagram_conectado'] is True
+ assert meta['page_id']=='222' and meta['ig_user_id']=='333' and meta['instagram']['handle']=='@conexcell_cx'
+ assert meta['token_sistema_salvo'] is True
+ assert 'TOKEN-SISTEMA' not in ok.text and 'PAGE-TOKEN' not in ok.text
+ redes=c.get('/api/redes-sociais',headers=h2)
+ assert 'TOKEN-SISTEMA' not in redes.text and 'PAGE-TOKEN' not in redes.text
+ assert any('Usuários do sistema' in x for x in redes.json()['meta']['guia_token_sistema'])
+ # varias paginas: escolhe pelo nome, tokens nunca expostos
+ h3=novo('sistema3@example.com','Loja Sistema 3','(99) 97777-6663')
+ def graph_varias(method,path,token,params=None):
+  if path=='me':return {'id':'999','name':'Ideia Shop'}
+  if path=='me/accounts':
+   return {'data':[
+    {'id':'111','name':'Outra Página','access_token':'PAGE-TOKEN-OUTRA-SIS','tasks':['CREATE_CONTENT']},
+    {'id':'222','name':'Ideia Shop','access_token':'PAGE-TOKEN-SISTEMA','tasks':['CREATE_CONTENT'],'instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}]}
+  assert path=='222' and token=='PAGE-TOKEN-SISTEMA'
+  return {'id':'222','name':'Ideia Shop','instagram_business_account':{'id':'333','username':'conexcell_cx','name':'Ideia Shop'}}
+ monkeypatch.setattr(main,'_meta_graph',graph_varias)
+ multi=c.post('/api/redes-sociais/meta/token-sistema',headers=h3,json={'token':'TOKEN-SISTEMA-MULTI'})
+ assert multi.status_code==200,multi.text
+ assert multi.json()['escolher_pagina'] is True
+ assert [x['name'] for x in multi.json()['meta']['oauth_paginas']]==['Outra Página','Ideia Shop']
+ assert 'TOKEN-SISTEMA' not in multi.text and 'PAGE-TOKEN' not in multi.text
+ esc=c.post('/api/redes-sociais/meta/oauth/escolher',headers=h3,json={'page_id':'222'})
+ assert esc.status_code==200,esc.text
+ assert esc.json()['meta']['conectado'] is True and esc.json()['meta']['instagram']['handle']=='@conexcell_cx'
+ assert 'TOKEN-SISTEMA' not in esc.text and 'PAGE-TOKEN' not in esc.text
