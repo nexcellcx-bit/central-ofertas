@@ -27,6 +27,7 @@ topbar h2{margin:0;color:#0f2a52;font-size:21px;flex:1}
 .card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 18px #0001;margin-top:16px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px}
 .kpi{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 18px #0001;border-top:5px solid #ff7a00}.kpi b{font-size:24px;color:#0f2a52;display:block}
+button.kpi{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;border-left:0;border-right:0;border-bottom:0}button.kpi:hover{outline:3px solid #ff7a0055}button.kpi:active{transform:scale(.99)}.kpi .ver{display:block;margin-top:6px;font-size:13px;font-weight:700;color:#b45309}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:16px}
 .offer{background:#fff;border-radius:16px;padding:14px;box-shadow:0 4px 18px #0001}.offer img{width:100%;height:170px;object-fit:cover;border-radius:12px;background:#e8eef7}
 .price{font-size:26px;font-weight:800;color:#07823b}.old{text-decoration:line-through;color:#888}
@@ -100,7 +101,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <button class="sec" style="width:100%;padding:12px;margin-top:10px" onclick="esqueciSenha()">Esqueci minha senha</button>
   <button id="btnBio" class="navy" style="width:100%;padding:14px;font-size:16px;margin-top:10px" onclick="loginWithPasskey()">🔐 Entrar com digital / rosto</button>
   <p id="bioHint" style="color:#64748b;text-align:center;font-size:13px;margin:8px 0 0">Primeira vez: entre com a senha e cadastre este aparelho em <b>Configurações → Digital / rosto neste aparelho</b>. Depois é só tocar aqui e confirmar no aparelho, <b>sem senha</b>. A senha continua valendo.</p>
-  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.0</span> · IDEIA TECNOLOGIA</p>
+  <p class="ver">CENTRAL DE OFERTAS · Versão <span id="verLogin">2.7.1</span> · IDEIA TECNOLOGIA</p>
  </div></div>
 </section>
 
@@ -119,7 +120,7 @@ html[data-dark="1"] #chatJanela,html[data-dark="1"] #chatJanela .cj-rodape{backg
   <img class="logo-side" src="/logo-ideia-shop.jpg" alt="Ideia Shop — Central de Ofertas · IDEIA TECNOLOGIA"><div class="logo">IDEIA <span>SHOP</span><br>CENTRAL DE OFERTAS</div>
   <div class="slogan2">Conecte. Divulgue. Venda. Ganhe comissões.</div>
   <nav id="menu"></nav>
-  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.0</span><br><br>
+  <div class="foot"><span id="who"></span><br>Versão <span id="verApp">2.7.1</span><br><br>
   <button class="sec sm" onclick="logout()">Sair</button></div>
  </aside>
  <main>
@@ -582,10 +583,10 @@ async function vPainel(){let d={},on={},erros=[];const [rd,ro]=await Promise.all
  ${[['integracoes','🔌','Conectar plataformas'],['produtos','🔎','Encontrar produtos'],['divulgar','📣','Divulgar ofertas'],['financeiro','💰','Acompanhar ganhos']]
  .map(x=>`<button class="navy" style="padding:22px 12px;font-size:17px;line-height:1.35" onclick="go('${x[0]}')"><span style="font-size:30px;display:block">${x[1]}</span>${x[2]}</button>`).join('')}</div>
  <div class="kpis">
- ${[['💰 Comissões hoje',brl(d.comissoes_hoje)],['📅 Comissões do mês',brl(d.comissoes_mes)],['⏳ Pendentes',brl(d.comissoes_pendentes)],
- ['✅ Aprovadas',brl(d.comissoes_aprovadas)],['🧮 Estimada no catálogo',brl(d.comissoes_estimadas_catalogo)],['📊 ROI geral',d.roi_geral_percent==null?'sem despesas':d.roi_geral_percent+'%'],['🛒 Vendas confirmadas',num(d.vendas_confirmadas)],['👆 Cliques',num(d.cliques)],
- ['🏷️ Anúncios ativos',num(d.anuncios_ativos)],['🗓️ Publicações agendadas',num(d.publicacoes_agendadas)],
- ['📈 Taxa de conversão',d.taxa_conversao==null?'sem dados':d.taxa_conversao+'%']].map(x=>`<div class="kpi"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div>
+ ${[['💰 Comissões hoje',brl(d.comissoes_hoje),'financeiro','Ver comissões'],['📅 Comissões do mês',brl(d.comissoes_mes),'financeiro','Ver comissões'],['⏳ Pendentes',brl(d.comissoes_pendentes),'financeiro','Ver pendentes'],
+ ['✅ Aprovadas',brl(d.comissoes_aprovadas),'financeiro','Ver aprovadas'],['🧮 Estimada no catálogo',brl(d.comissoes_estimadas_catalogo),'ofertas','Ver catálogo'],['📊 ROI geral',d.roi_geral_percent==null?'sem despesas':d.roi_geral_percent+'%','financeiro','Ver ganhos'],['🛒 Vendas confirmadas',num(d.vendas_confirmadas),'financeiro','Ver vendas'],['👆 Cliques',num(d.cliques),'financeiro','Ver cliques'],
+ ['🏷️ Anúncios ativos',num(d.anuncios_ativos),'ofertas','Ver todos os anúncios'],['🗓️ Publicações agendadas',num(d.publicacoes_agendadas),'agendamentos','Ver publicações'],
+ ['📈 Taxa de conversão',d.taxa_conversao==null?'sem dados':d.taxa_conversao+'%','analise','Ver relatórios']].map(x=>`<button type="button" class="kpi" aria-label="${x[0]}: ${x[1]}. ${x[3]}" onclick="go('${x[2]}')"><span>${x[0]}</span><b>${x[1]}</b><span class="ver">${x[3]} ›</span></button>`).join('')}</div>
  <div class="card"><h3 style="margin-top:0">Ações rápidas</h3><div class="bar">
  ${[['divulgar','🚀 Divulgar TODOS'],['produtos','🔎 Buscar ofertas'],['integracoes','🔌 Conectar marketplaces'],['redes','📱 Redes sociais'],
  ['ia','🤖 Inteligência artificial'],['agendamentos','🗓️ Agendamentos'],['piloto','✈️ Automação'],['vitrine','🛍️ Minha vitrine'],
