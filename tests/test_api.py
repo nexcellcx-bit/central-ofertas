@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.9'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.9.0'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.9'
+ diag=diag.json();assert diag['versao']=='2.9.0'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -655,7 +655,7 @@ def test_meta_facebook_instagram_automatico_260(monkeypatch):
  import app.main as main
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1064,7 +1064,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1153,7 +1153,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1223,7 +1223,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1307,9 +1307,9 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
- assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
+ assert 'arte padrão da plataforma' in html and 'imagem do feed não é clicável' in html and 'CLIQUE NO LINK ABAIXO' in html
  for k in list(main.attempts):
   if k.startswith('cadastro:'):main.attempts[k]=[]
  r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Arte 284','email':'arte284@example.com',
@@ -1363,12 +1363,13 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  assert teste.status_code==200 and teste.json()['ok'] is True,teste.text
  fb=[x for x in chamadas if x[1]=='222/photos'][0][2]
  assert '/api/arte-publicacao/' in fb['url'] and 'canal=Facebook' in fb['url']
+ assert fb['caption'].startswith('🛒 CLIQUE AQUI E COMPRE NO MERCADO LIVRE: ') and '?origem=Facebook' in fb['caption'].splitlines()[0]
  assert 'R$ 289,99' in fb['caption'] and '/ir/' in fb['caption'] and 'Link de afiliado' in fb['caption']
  filhos=[x[2]['image_url'] for x in chamadas if x[1]=='333/media' and x[2].get('is_carousel_item')]
  assert len(filhos)==4 and '/api/arte-publicacao/' in filhos[0] and filhos[1:]==fotos
  carrossel=[x[2] for x in chamadas if x[1]=='333/media' and x[2].get('media_type')=='CAROUSEL'][0]
  assert carrossel['children'].count(',')==3
- assert 'R$ 289,99' in carrossel['caption'] and 'link na bio' in carrossel['caption']
+ assert 'R$ 289,99' in carrossel['caption'] and 'CLIQUE NO LINK DA BIO' in carrossel['caption']
  assert 'Link de afiliado' in carrossel['caption']
  # republicar com arte nova: cria publicacoes novas, nao reaproveita as enviadas
  antes=len(chamadas)
@@ -1381,7 +1382,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
 def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
  import app.main as main, io
  from PIL import Image
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  # candidatas em maior resolucao da mesma foto, por plataforma
  ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
  assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
@@ -1418,7 +1419,7 @@ def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
 
 def test_287_sincronizacao_precos_ml(monkeypatch):
  import app.main as main
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  assert 'Sincronizar preços agora' in c.get('/').text
  r=c.post('/api/login',json={'username':'admin','password':'admin123'})
  h={'Authorization':'Bearer '+r.json()['token']}
@@ -1473,7 +1474,7 @@ def test_288_remover_e_republicar(monkeypatch):
  import app.main as main
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.9'
+ assert c.get('/health').json()['versao']=='2.9.0'
  html=c.get('/').text
  for m in ['Remover e republicar','removerRepublicar','API oficial não apaga publicação do feed',
            'Já arquivei/apaguei','Republicar já e arquivar a antiga depois']:
@@ -1561,7 +1562,7 @@ def test_289_whatsapp_desligado_killswitch(monkeypatch):
  from datetime import datetime,timedelta,timezone
  assert main.WHATSAPP_AUTOMATICO is False
  saude=c.get('/health').json()
- assert saude['versao']=='2.8.9' and saude['whatsapp_automatico'] is False
+ assert saude['versao']=='2.9.0' and saude['whatsapp_automatico'] is False
  assert 'desconectado por segurança' in saude['whatsapp_status']
  html=c.get('/').text
  for m in ['WhatsApp desconectado por segurança','(manual)','compartilhe manualmente']:
@@ -1638,3 +1639,79 @@ def test_289_whatsapp_desligado_killswitch(monkeypatch):
  redes=c.get('/api/redes-sociais',headers=h).json()
  fb=[x for x in redes['items'] if x['platform']=='Facebook'][0]
  assert fb['status']=='conectado' and fb['semaforo']=='verde'
+
+
+def test_290_padrao_oficial_somente_mercado_livre(monkeypatch):
+ # 2.9.0: padrao da referencia SOMENTE Mercado Livre; Facebook com
+ # botao azul + link na legenda; feed IG com faixa amarela; Story/
+ # vitrine/cartao com botao azul; demais
+ # marketplaces com a arte anterior.
+ import app.main as main, io
+ from PIL import Image
+ from urllib.parse import quote
+ assert c.get('/health').json()['versao']=='2.9.0'
+ html=c.get('/').text
+ for m in ['CLIQUE AQUI','E COMPRE NO MERCADO LIVRE','Baixar Story 9:16','Copiar link da figurinha','CLIQUE NO LINK ABAIXO']:
+  assert m in html,m
+ for k in list(main.attempts):
+  if k.startswith('cadastro:'):main.attempts[k]=[]
+ r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Padrao ML 290','email':'padrao290@example.com',
+  'whatsapp':'(99) 97777-6290','senha':'senha123','repita_senha':'senha123','desejo':'padrao ml'})
+ assert r.status_code==201,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ ml=c.post('/api/ofertas',headers=h,json={'title':'Kit Caipirinha Profissional 7 Pecas Inox Coqueteleira 750 Ml',
+  'marketplace':'Mercado Livre','price':71.01,'old_price':78.0,'image_url':'https://example.com/kit.jpg',
+  'affiliate_url':'https://meli.la/padrao290','commission_rate':22})
+ assert ml.status_code==201,ml.text;oid=ml.json()['id']
+ sh=c.post('/api/ofertas',headers=h,json={'title':'Produto Shopee Padrao','marketplace':'Shopee',
+  'price':50,'old_price':100,'image_url':'https://example.com/shopee.jpg',
+  'affiliate_url':'https://shopee.com.br/produto290','commission_rate':5})
+ assert sh.status_code==201,sh.text;sid=sh.json()['id']
+ monkeypatch.setattr(main,'_arte_baixar_foto',lambda url:Image.new('RGB',(900,700),(240,240,240)))
+ def arte(oferta_id,canal,formato='feed'):
+  resp=c.get(f'/api/arte-publicacao/{oferta_id}.jpg',params={'canal':canal,'formato':formato})
+  assert resp.status_code==200,resp.text
+  return Image.open(io.BytesIO(resp.content))
+ def azul(px):return px[2]>170 and px[0]<80 and px[1]<140
+ vitrine=arte(oid,'Vitrine');assert vitrine.size==(1080,1080)
+ px=vitrine.getpixel((1070,10));assert px[0]>245 and px[1]>220 and px[2]<25  # topo amarelo ML
+ assert azul(vitrine.getpixel((120,930)))  # tarja CLIQUE AQUI clicavel
+ face=arte(oid,'Facebook');assert face.size==(1080,1080)
+ px=face.getpixel((1070,10));assert px[0]>245 and px[1]>220 and px[2]<25
+ assert azul(face.getpixel((120,930)))  # Facebook com botao azul da 1a referencia
+ insta=arte(oid,'Instagram');assert not azul(insta.getpixel((120,930)))  # feed IG com faixa amarela, sem botao azul
+ px=insta.getpixel((120,930));assert px[0]>245 and px[1]>220 and px[2]<25  # faixa amarela CLIQUE NO LINK ABAIXO
+ story=arte(oid,'Story','story');assert story.size==(1080,1920)
+ assert azul(story.getpixel((120,1600)))  # tarja para a figurinha
+ shopee=arte(sid,'Instagram')
+ px=shopee.getpixel((1070,10));assert all(abs(px[i]-(238,77,45)[i])<12 for i in range(3))  # Shopee inalterada
+ # pagina publica da oferta: OG com arte nova, imagem e botao -> /ir
+ pagina=c.get(f'/oferta/{oid}')
+ assert pagina.status_code==200 and 'og:image' in pagina.text and 'arte-publicacao' in pagina.text
+ assert f'href="/ir/{oid}?origem=oferta-publica"' in pagina.text
+ assert 'CLIQUE AQUI' in pagina.text and 'Publicidade de afiliado' in pagina.text
+ assert 'meli.la/padrao290' not in pagina.text  # afiliado so via /ir
+ red=c.get(f'/ir/{oid}?origem=Facebook',follow_redirects=False)
+ assert red.status_code in (302,307) and red.headers['location']=='https://meli.la/padrao290'
+ # legenda Facebook ML: link clicavel no inicio; Instagram: link na bio
+ with main.Session() as ss:
+  oferta=ss.query(main.Offer).get(oid)
+  pub_fb=main.Publication(tenant_id=oferta.tenant_id,offer_id=oid,channel='Facebook',title=oferta.title,content='',status='agendada',dedupe_key='padrao290-fb')
+  pub_ig=main.Publication(tenant_id=oferta.tenant_id,offer_id=oid,channel='Instagram',title=oferta.title,content='',status='agendada',dedupe_key='padrao290-ig')
+  pub_wa=main.Publication(tenant_id=oferta.tenant_id,offer_id=oid,channel='WhatsApp Business',title=oferta.title,content='oferta',status='manual assistida',dedupe_key='padrao290-wa')
+  pub_tg=main.Publication(tenant_id=oferta.tenant_id,offer_id=oid,channel='Telegram',title=oferta.title,content='oferta',status='manual assistida',dedupe_key='padrao290-tg')
+  ss.add_all([pub_fb,pub_ig,pub_wa,pub_tg]);ss.commit()
+  legenda_fb=main._meta_caption(pub_fb,oferta)
+  assert legenda_fb.startswith('🛒 CLIQUE AQUI E COMPRE NO MERCADO LIVRE: ')
+  assert f'/ir/{oid}?origem=Facebook' in legenda_fb.splitlines()[0]
+  assert 'CLIQUE NO LINK DA BIO' in main._meta_caption(pub_ig,oferta)
+  d_wa=main._pub_dict(pub_wa);d_tg=main._pub_dict(pub_tg)
+  assert quote(f'/oferta/{oid}',safe='') in d_wa['share_url'] or f'/oferta/{oid}' in d_wa['share_url']
+  assert f'/oferta/{oid}' in d_tg['share_url']
+  assert d_wa['story_url'].endswith('formato=story&v=2.9.0')
+  assert d_wa['story_link'].endswith(f'/ir/{oid}?origem=instagram-story')
+ # vitrine: ML com pagina/arte/story; Shopee sem mudar o destino
+ slug=r.json()['slug']
+ ofertas={o['id']:o for o in c.get(f'/api/vitrine/{slug}').json()['ofertas']}
+ assert ofertas[oid]['offer_path']==f'/oferta/{oid}' and 'formato=story' in ofertas[oid]['story_url']
+ assert ofertas[sid]['marketplace']=='Shopee'

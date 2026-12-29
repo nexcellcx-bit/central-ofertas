@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.9"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.9.0"
 # SEGURANÇA WhatsApp (28/12/2026): kill-switch FIXO no código, padrão
 # DESLIGADO e sem variável de ambiente para religar. Nenhum envio
 # automático, QR, bot ou conector não-oficial de WhatsApp nesta Central:
@@ -2552,7 +2552,7 @@ def _sanitizar_imagens(lista,image_url=""):
 def offer_dict(o,clicks=0):
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  disc=round((1-preco/antigo)*100) if antigo and antigo>preco else 0
- return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","divulgavel":_oferta_divulgavel(o),"external_id":o.external_id or "","stock_status":o.stock_status or "disponível","ultima_sincronizacao":o.last_sync_at.isoformat() if getattr(o,"last_sync_at",None) else None,"sincronizacao_status":getattr(o,"last_sync_status","") or "","sincronizacao_detalhe":getattr(o,"last_sync_detail","") or "","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
+ return {"id":o.id,"title":titulo,"description":o.description,"category":o.category,"marketplace":o.marketplace,"price":preco,"old_price":antigo,"freight":o.freight or 0,"total_com_frete":round(preco+(o.freight or 0),2),"coupon":o.coupon,"image_url":o.image_url,"images":_imagens_oferta(o),"group_key":o.group_key,"featured":bool(o.featured),"flash":bool(o.flash),"discount":disc,"clicks":clicks,"updated_at":o.updated_at.isoformat() if o.updated_at else None,"commission_rate":o.commission_rate or 0,"estimated_commission":round(preco*(o.commission_rate or 0)/100,2),"rating":o.rating or 0,"sales_count":o.sales_count or 0,"favorite":bool(o.favorite),"source":o.source or "manual","divulgavel":_oferta_divulgavel(o),"external_id":o.external_id or "","stock_status":o.stock_status or "disponível","ultima_sincronizacao":o.last_sync_at.isoformat() if getattr(o,"last_sync_at",None) else None,"sincronizacao_status":getattr(o,"last_sync_status","") or "","sincronizacao_detalhe":getattr(o,"last_sync_detail","") or "","valid_until":o.valid_until.isoformat() if o.valid_until else None,"affiliate_url":"/ir/"+str(o.id),"offer_path":"/oferta/"+str(o.id),"art_url":"/api/arte-publicacao/"+str(o.id)+".jpg","story_url":"/api/arte-publicacao/"+str(o.id)+".jpg?canal=Story&formato=story","share_path":"/?loja=","buy_label":"Comprar agora","eletronico":_eh_eletronico(o),"promocao":_eh_promocao(o,preco,antigo),"compra_segura":"🔒 Compre seguro: você finaliza a compra no "+(o.marketplace or "marketplace")+", com pagamento e entrega pela plataforma.","affiliate_disclosure":"Link de afiliado: podemos receber comissão, sem custo extra para você."}
 @app.get("/api/vitrine/{slug}")
 def vitrine(slug:str,q:str="",category:str="",marketplace:str="",secao:str=""):
  with Session() as s:
@@ -2581,6 +2581,53 @@ def ir(offer_id:int,origem:str="vitrine",campanha:str=""):
   if not o or not _oferta_divulgavel(o):raise HTTPException(404,"Oferta indisponível ou link de afiliado pendente de revisão.")
   origem=re.sub(r"[^A-Za-z0-9 _.-]","",origem)[:80] or "vitrine";campanha=re.sub(r"[^A-Za-z0-9 _.-]","",campanha)[:160]
   s.add(Click(offer_id=o.id,tenant_id=o.tenant_id,origin=origem,campaign=campanha));s.commit();return RedirectResponse(o.affiliate_url)
+@app.get("/oferta/{offer_id}")
+def oferta_publica(offer_id:int):
+ """Pagina publica da oferta: Open Graph com a arte nova para o cartao
+ clicavel (WhatsApp/Telegram/Facebook compartilhado) e, ao abrir, a
+ imagem inteira e o botao levam para /ir/{id}, que redireciona
+ exatamente para o link de afiliado cadastrado (rastreamento e
+ comissao preservados). Sem redirecionamento automatico: quem clica
+ na imagem/botao e que vai ao marketplace."""
+ base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
+ with Session() as s:
+  o=s.query(Offer).filter_by(id=offer_id,active=1).first()
+  if not o or not _oferta_divulgavel(o):raise HTTPException(404,"Oferta indisponível ou link de afiliado pendente de revisão.")
+  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
+  mercado=(o.marketplace or "Marketplace").strip() or "Marketplace"
+  desconto=round((1-float(preco)/float(antigo))*100) if antigo and float(antigo)>float(preco) else 0
+  arte=f"{base}/api/arte-publicacao/{o.id}.jpg?canal=Vitrine&v={VERSAO}"
+  destino=f"/ir/{o.id}?origem=oferta-publica"
+  desc=f"{_brl(preco)} no {mercado}"+(f" ({desconto}% OFF, de {_brl(antigo)})" if desconto>=1 else "")+". Toque na imagem ou no botão para comprar. Publicidade de afiliado: podemos receber comissão, sem custo extra para você. Confira o preço ao acessar a oferta."
+  html=f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{hesc(titulo)} — {_brl(preco)} no {hesc(mercado)} · Ideia Shop</title>
+<meta name="description" content="{hesc(desc)}">
+<link rel="canonical" href="{base}/oferta/{o.id}">
+<meta property="og:type" content="product"><meta property="og:site_name" content="Ideia Shop">
+<meta property="og:title" content="{hesc(titulo)} — {_brl(preco)} no {hesc(mercado)}">
+<meta property="og:description" content="{hesc(desc)}">
+<meta property="og:url" content="{base}/oferta/{o.id}">
+<meta property="og:image" content="{arte}"><meta property="og:image:width" content="1080"><meta property="og:image:height" content="1080">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{hesc(titulo)} — {_brl(preco)}">
+<meta name="twitter:description" content="{hesc(desc)}"><meta name="twitter:image" content="{arte}">
+<style>*{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:#f4f6fb;color:#031940}}
+main{{max-width:640px;margin:0 auto;padding:14px}}h1{{font-size:clamp(20px,5.4vw,30px);line-height:1.2;margin:10px 2px}}
+.preco{{font-size:clamp(34px,9vw,54px);font-weight:900;line-height:1.05}}.antigo{{color:#777;text-decoration:line-through;font-size:19px}}
+.off{{background:#009600;color:#fff;border-radius:10px;padding:4px 12px;font-weight:900;font-size:19px;vertical-align:middle}}
+a.arte{{display:block;border-radius:18px;overflow:hidden;box-shadow:0 8px 28px #03194026}}a.arte img{{display:block;width:100%;height:auto}}
+a.botao{{display:block;text-align:center;background:linear-gradient(90deg,#0438c8,#0b63ff);color:#fff;text-decoration:none;font-weight:900;
+font-size:clamp(19px,5.4vw,27px);padding:18px 12px;border-radius:16px;margin:14px 0 8px;box-shadow:0 6px 18px #0b63ff55}}
+a.botao small{{display:block;font-size:15px;letter-spacing:.4px}}p{{line-height:1.45}}.rodape{{color:#445;font-size:14px;text-align:center}}</style>
+</head><body><main>
+<a class="arte" href="{destino}" rel="sponsored nofollow noopener" aria-label="Comprar {hesc(titulo)} no {hesc(mercado)}"><img src="{arte}" alt="{hesc(titulo)} — {_brl(preco)} no {hesc(mercado)}"></a>
+<h1>{hesc(titulo)}</h1>
+<div class="antigo">{_brl(antigo) if antigo and float(antigo)>float(preco) else ''}</div>
+<div class="preco">{_brl(preco)} {f'<span class="off">{desconto}% OFF</span>' if desconto>=1 else ''}</div>
+<a class="botao" href="{destino}" rel="sponsored nofollow noopener">CLIQUE AQUI<small>E COMPRE NO {hesc(mercado.upper())}</small></a>
+<p class="rodape">Ideia Shop • Publicidade de afiliado<br>Confira o preço ao acessar a oferta. Pagamento e entrega são da plataforma do produto.</p>
+</main></body></html>"""
+ return Response(html,media_type="text/html; charset=utf-8",headers={"Cache-Control":"public, max-age=300"})
 @app.post("/api/alerta/{offer_id}",status_code=201)
 def alerta(offer_id:int,b:AlertIn):
  with Session() as s:
@@ -4282,12 +4329,25 @@ def _pub_resumo(rows):
  "falta_compartilhar":sum(1 for r in rows if _pub_grupo(r)=="falta_compartilhar"),
  "cancelados_pausados":sum(1 for r in rows if _pub_grupo(r)=="cancelados_pausados")}
 def _pub_dict(r,logs=None,meta_canais=None):
- base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
+ base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
+ with Session() as _s:
+  _o=_s.query(Offer).filter_by(id=r.offer_id).first()
+  _mercado=(_o.marketplace if _o else "") or ""
+ _ml=_mercado.strip()=="Mercado Livre"
+ # Mercado Livre: compartilhamento manual (WhatsApp/Telegram/etc.) vai
+ # para a pagina publica da oferta, cujo cartao Open Graph usa a arte
+ # nova e cuja imagem/botao levam ao /ir (afiliado preservado). Os
+ # demais marketplaces mantem o destino anterior (/ir direto).
+ _destino=f"{base}/oferta/{r.offer_id}" if _ml else f"{base}/ir/{r.offer_id}"
  d={"id":r.id,"offer_id":r.offer_id,"channel":r.channel,"title":r.title,"content":r.content,"media_url":r.media_url,
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
  "created_at":r.created_at.isoformat() if r.created_at else None,"external_id":getattr(r,"external_id","") or "","external_url":getattr(r,"external_url","") or "",
-  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),"meta_conectado":bool(meta_canais and r.channel in meta_canais and not _eh_whatsapp(r.channel)),"whatsapp_automatico":WHATSAPP_AUTOMATICO if _eh_whatsapp(r.channel) else None,"whatsapp_status":WHATSAPP_STATUS if _eh_whatsapp(r.channel) else "",**_pub_estado(r)}
+  "share_url":_share_links(r.channel,r.content,_destino),"marketplace":_mercado,
+  "offer_url":f"{base}/oferta/{r.offer_id}" if _ml else "",
+  "story_url":f"{base}/api/arte-publicacao/{r.offer_id}.jpg?canal=Story&formato=story&v={VERSAO}" if _ml else "",
+  "story_link":f"{base}/ir/{r.offer_id}?origem=instagram-story" if _ml else "",
+  "grupo":_pub_grupo(r),"meta_conectado":bool(meta_canais and r.channel in meta_canais and not _eh_whatsapp(r.channel)),"whatsapp_automatico":WHATSAPP_AUTOMATICO if _eh_whatsapp(r.channel) else None,"whatsapp_status":WHATSAPP_STATUS if _eh_whatsapp(r.channel) else "",**_pub_estado(r)}
  if logs is not None:d["log"]=[_log_dict(x) for x in logs]
  return d
 def _campaign_dict(r):
@@ -5195,6 +5255,227 @@ def _arte_quebrar(desenho,texto,fonte,largura,max_linhas=2):
     linhas[-1]=linhas[-1][:-1].rstrip()
    linhas[-1]+="…"
  return linhas
+
+# ---------- 2.9.0 padrao oficial Mercado Livre (SOMENTE Mercado Livre) ----------
+# Referencia visual do dono (28/12): topo amarelo ondulado com simbolo +
+# "mercado livre" e IDEIA SHOP, titulo em destaque, foto original do
+# link em alta resolucao, antigo riscado, preco enorme, selo verde
+# % OFF, botao azul "CLIQUE AQUI / E COMPRE NO MERCADO LIVRE" com
+# maozinha e rodape de publicidade de afiliado. A tarja azul so entra
+# onde o clique e de verdade ou na previa/Story/vitrine/cartao
+# compartilhado: no Facebook a foto NAO leva tarja nem maozinha (o
+# clique vai no link bem visivel no inicio da legenda) e no feed do
+# Instagram tambem nao (a foto nao e clicavel; a chamada e link na
+# bio). Os demais marketplaces mantem a arte 2.8.5 sem mudanca.
+_ML_NAVY=(3,25,64);_ML_AMARELO=(255,230,0);_ML_VERDE=(0,150,0)
+def _eh_ml(o):return (getattr(o,"marketplace","") or "").strip()=="Mercado Livre"
+def _arte_ml_onda(d,L,y_base,amp,cor):
+ pontos=[(0,0),(L,0)]
+ for x in range(L,-1,-24):
+  pontos.append((x,y_base+amp*math.sin((x/L)*math.pi*1.15-0.35)))
+ d.polygon(pontos,fill=cor)
+def _arte_ml_curva(p0,p1,p2,p3,n=28):
+ pontos=[]
+ for i in range(n+1):
+  t=i/n;u=1-t
+  pontos.append((u**3*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t**3*p3[0],
+                 u**3*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t**3*p3[1]))
+ return pontos
+def _arte_ml_simbolo(img,cx,cy,larg,alt):
+ # Aperto de maos desenhado em 4x e reduzido (antialiasing), dentro da
+ # elipse: bracos curvos entrando pelos lados, punhos e dedos embaixo.
+ from PIL import Image,ImageDraw
+ S=4;W,H=int(larg*S),int(alt*S)
+ camada=Image.new("RGBA",(W,H),(0,0,0,0));d=ImageDraw.Draw(camada)
+ def P(x,y):return (x*W,y*H)
+ def faixa(pontos,cor,largura):
+  d.line(pontos,fill=cor,width=int(largura*S),joint="curve")
+  r=largura*S/2
+  for x,y in (pontos[0],pontos[-1]):d.ellipse([x-r,y-r,x+r,y+r],fill=cor)
+ navy=_ML_NAVY+(255,);branco=(255,255,255,255)
+ # antebracos como mangas preenchidas entrando pelos lados da elipse
+ def manga(topo,base):
+  forma=topo+base
+  d.polygon(forma,fill=branco)
+  d.line(forma+[forma[0]],fill=navy,width=5*S,joint="curve")
+ manga(_arte_ml_curva(P(.98,.35),P(.75,.28),P(.58,.34),P(.45,.47)),
+       _arte_ml_curva(P(.45,.60),P(.60,.62),P(.80,.60),P(.98,.57)))
+ manga(_arte_ml_curva(P(.02,.35),P(.25,.28),P(.42,.34),P(.55,.47)),
+       _arte_ml_curva(P(.55,.60),P(.40,.62),P(.20,.60),P(.02,.57)))
+ # costuras dos punhos
+ faixa([P(.275,.325),P(.31,.59)],navy,5)
+ faixa([P(.725,.325),P(.69,.59)],navy,5)
+ # palma central sobreposta
+ palma=[P(.33,.50),P(.43,.37),P(.58,.38),P(.69,.51),P(.64,.68),P(.53,.78),P(.42,.74),P(.33,.61)]
+ d.polygon(palma,fill=branco)
+ d.line(palma+[palma[0]],fill=navy,width=5*S,joint="curve")
+ # polegares cruzados
+ faixa(_arte_ml_curva(P(.39,.46),P(.47,.52),P(.54,.58),P(.61,.62)),navy,7)
+ faixa(_arte_ml_curva(P(.62,.46),P(.55,.53),P(.48,.59),P(.42,.63)),navy,7)
+ # dedos curvados embaixo da palma (U branco com contorno navy)
+ for fx in (.415,.48,.545,.605):
+  dedo=_arte_ml_curva(P(fx-.027,.66),P(fx-.032,.82),P(fx+.032,.84),P(fx+.03,.68),20)
+  faixa(dedo,navy,19);faixa(dedo,branco,11)
+ # recorta tudo dentro da elipse e desenha o contorno por cima
+ mascara=Image.new("L",(W,H),0)
+ ImageDraw.Draw(mascara).ellipse([3*S,3*S,W-3*S,H-3*S],fill=255)
+ fundo=Image.new("RGBA",(W,H),_ML_AMARELO+(255,))
+ fundo.paste(camada,(0,0),camada)
+ simbolo=Image.new("RGBA",(W,H),(0,0,0,0))
+ simbolo.paste(fundo,(0,0),mascara)
+ ImageDraw.Draw(simbolo).ellipse([3*S,3*S,W-3*S,H-3*S],outline=navy,width=6*S)
+ simbolo=simbolo.resize((int(larg),int(alt)),Image.LANCZOS)
+ img.paste(simbolo,(int(cx-larg/2),int(cy-alt/2)),simbolo)
+def _arte_ml_maozinha(img,cx,cy,tam):
+ # Cursor de mao apontando, desenhado em 4x para ficar limpo e inteiro.
+ from PIL import Image,ImageDraw
+ S=4;lado=int(tam*1.7);W=lado*S
+ camada=Image.new("RGBA",(W,W),(0,0,0,0));d=ImageDraw.Draw(camada)
+ u=tam/100.0*S;ox=oy=W/2
+ pts=[(-4,-48),(10,-48),(10,-18),(20,-34),(33,-29),(31,-10),(44,-18),(53,-8),(45,8),(56,13),(47,31),(28,49),(0,49),(-18,32),(-31,7),(-23,-6),(-7,7),(-4,-10)]
+ pontos=[(ox+x*u,oy+y*u) for x,y in pts]
+ d.polygon(pontos,fill=(255,255,255,255))
+ d.line(pontos+[pontos[0]],fill=_ML_NAVY+(255,),width=max(4,int(5*u)),joint="curve")
+ for ang in (-150,-105,-60):
+  a=math.radians(ang);cx2,cy2=ox+3*u,oy-30*u
+  d.line([cx2+math.cos(a)*34*u,cy2+math.sin(a)*34*u,
+          cx2+math.cos(a)*50*u,cy2+math.sin(a)*50*u],
+         fill=(255,255,255,255),width=max(4,int(7*u)))
+ camada=camada.resize((lado,lado),Image.LANCZOS)
+ img.paste(camada,(int(cx-lado/2),int(cy-lado/2)),camada)
+def _arte_ml_setas(d,cx,cy,tam):
+ # Duas setas/chevrons para baixo, inteiras dentro da faixa amarela.
+ for dy in (-tam*0.34,tam*0.30):
+  d.line([(cx-tam*.52,cy+dy-tam*.24),(cx,cy+dy+tam*.26),(cx+tam*.52,cy+dy-tam*.24)],
+         fill=_ML_NAVY,width=max(8,int(tam*.20)),joint="curve")
+def _arte_ml_titulo(d,titulo,L,y,story=False):
+ # Titulo em destaque: primeira linha maior, continuacao menor, como
+ # na referencia; encolhe ate caber em no maximo 2 linhas (3 no limite).
+ for tam in ((68,62,56,50) if not story else (72,66,60,54)):
+  linhas=_arte_quebrar(d,titulo,_arte_fonte(tam),L-(70 if story else 100),3)
+  if len(linhas)<=2 or tam in (50,54):
+   for i,linha in enumerate(linhas):
+    fonte=_arte_fonte(tam if i==0 else max(42,tam-18))
+    d.text((L/2,y),linha,font=fonte,fill=_ML_NAVY,anchor="ma")
+    y+=int((tam if i==0 else max(42,tam-18))*1.10)
+   return y
+ return y
+def _gerar_arte_ml(o,canal="Instagram",foto=None,formato="feed"):
+ titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
+ if not preco or float(preco)<=0:
+  raise HTTPException(400,"Este anúncio está sem preço cadastrado. Confira o preço em Minhas ofertas antes de publicar — a arte não inventa preço.")
+ if foto is None:
+  if not (o.image_url or '').strip():
+   raise HTTPException(400,"Este anúncio está sem foto pública do produto. Cadastre a foto em Minhas ofertas para publicar com arte.")
+  foto=_arte_baixar_foto(o.image_url)
+ from PIL import Image,ImageDraw,ImageOps,ImageFilter,ImageChops
+ try:
+  caixa=ImageChops.difference(foto.convert("RGB"),Image.new("RGB",foto.size,(255,255,255))).convert("L").point(lambda v:255 if v>14 else 0).getbbox()
+  if caixa:
+   margem=int(max(foto.size)*0.02)
+   foto=foto.crop((max(0,caixa[0]-margem),max(0,caixa[1]-margem),min(foto.width,caixa[2]+margem),min(foto.height,caixa[3]+margem)))
+ except Exception:
+  pass
+ story=str(formato or "").lower()=="story"
+ canal_norm=str(canal or "").strip().lower()
+ # Botao azul "CLIQUE AQUI" (primeira referencia): Facebook (o clique
+ # de verdade vai no link destacado logo abaixo da foto, no inicio da
+ # legenda), Story (figurinha por cima), vitrine/pagina da oferta e
+ # cartao compartilhado (WhatsApp/Telegram). Feed do Instagram leva a
+ # faixa amarela "CLIQUE NO LINK ABAIXO" da ultima referencia; o
+ # clique real do Instagram e o link na bio/vitrine (legenda avisa).
+ com_tarja=story or canal_norm in ("facebook","story","vitrine","whatsapp","telegram","whatsapp business","previa","prévia")
+ faixa_amarela=(not story) and canal_norm=="instagram"
+ L=1080;H=1920 if story else 1080
+ img=Image.new("RGB",(L,H),(255,255,255));d=ImageDraw.Draw(img)
+ # topo amarelo ondulado + cantos inferiores amarelos
+ _arte_ml_onda(d,L,164 if story else 136,18,_ML_AMARELO)
+ d.polygon([(0,H),(0,H-58),(300,H)],fill=_ML_AMARELO)
+ d.polygon([(L,H),(L,H-58),(L-300,H)],fill=_ML_AMARELO)
+ # logomarca Mercado Livre + IDEIA SHOP
+ topo_y=86 if story else 70
+ _arte_ml_simbolo(img,252,topo_y,238,112);d=ImageDraw.Draw(img)
+ d.text((392,topo_y-52),"mercado",font=_arte_fonte(64),fill=_ML_NAVY,anchor="la")
+ d.text((392,topo_y+8),"livre",font=_arte_fonte(64),fill=_ML_NAVY,anchor="la")
+ d.line([742,topo_y-48,742,topo_y+52],fill=_ML_NAVY,width=4)
+ d.text((782,topo_y-50),"IDEIA",font=_arte_fonte(50),fill=_ML_NAVY,anchor="la")
+ d.text((782,topo_y+2),"SHOP",font=_arte_fonte(50),fill=_ML_NAVY,anchor="la")
+ d.arc([786,topo_y+34,920,topo_y+78],start=15,end=165,fill=_ML_NAVY,width=6)
+ y=_arte_ml_titulo(d,titulo,L,198 if story else 154,story)
+ extras=[]
+ if getattr(o,"rating",0) and float(o.rating)>0:extras.append("★ "+f"{float(o.rating):.1f}".replace(".",","))
+ if getattr(o,"sales_count",0) and int(o.sales_count)>0:extras.append(f"+{int(o.sales_count)} vendidos")
+ if extras:
+  d.text((L/2,y+2),"  ·  ".join(extras),font=_arte_fonte(34,False),fill=_ML_VERDE,anchor="ma");y+=48
+ # foto original grande do link, fundo branco limpo
+ foto_topo=max(y+6,330 if story else 272)
+ foto_base=1300 if story else 698
+ area=(36,foto_topo,L-36,foto_base)
+ foto_area=ImageOps.contain(foto,(area[2]-area[0],area[3]-area[1]),method=Image.LANCZOS)
+ if foto_area.width<foto.width:
+  foto_area=foto_area.filter(ImageFilter.UnsharpMask(radius=2,percent=60,threshold=2))
+ px=area[0]+(area[2]-area[0]-foto_area.width)//2
+ py_foto=area[1]+(area[3]-area[1]-foto_area.height)//2
+ d.ellipse([px+30,py_foto+foto_area.height-16,px+foto_area.width-30,py_foto+foto_area.height+14],fill=(232,236,244))
+ img.paste(foto_area,(px,py_foto))
+ # precos: antigo riscado, atual enorme, selo verde % OFF
+ desconto=round((1-float(preco)/float(antigo))*100) if antigo and float(antigo)>float(preco) else 0
+ py=1352 if story else 706
+ if antigo and float(antigo)>float(preco):
+  texto_antigo=_brl(antigo);fonte_a=_arte_fonte(38,False)
+  d.text((92,py),texto_antigo,font=fonte_a,fill=(105,105,105),anchor="la")
+  larg_a=d.textlength(texto_antigo,font=fonte_a)
+  d.line([88,py+24,96+larg_a,py+24],fill=(105,105,105),width=4)
+  py+=50
+ texto_preco=_brl(preco)
+ tam_preco=118 if story else 100
+ while tam_preco>72 and d.textlength(texto_preco,font=_arte_fonte(tam_preco))>620:tam_preco-=6
+ d.text((86,py-10),texto_preco,font=_arte_fonte(tam_preco),fill=_ML_NAVY,anchor="la")
+ if desconto>=1:
+  larg_p=d.textlength(texto_preco,font=_arte_fonte(tam_preco))
+  selo_x=min(86+larg_p+28,L-292);selo_y=py+14
+  d.rounded_rectangle([selo_x,selo_y,selo_x+250,selo_y+80],radius=20,fill=_ML_VERDE)
+  d.text((selo_x+125,selo_y+40),f"{desconto}% OFF",font=_arte_fonte(50),fill=(255,255,255),anchor="mm")
+ infos=[]
+ if getattr(o,"freight",0) and float(o.freight)>0:infos.append("Frete "+_brl(o.freight))
+ if (getattr(o,"coupon","") or "").strip():infos.append("Cupom: "+str(o.coupon).strip())
+ if infos:
+  d.text((92,py+108),"  ·  ".join(infos),font=_arte_fonte(30,False),fill=_ML_VERDE,anchor="la")
+ # chamada final conforme o canal + rodape inteiro com margem
+ if story:
+  by0,by1,rodape_y=1585,1775,1808
+ elif infos:
+  by0,by1,rodape_y=884,982,990
+ else:
+  by0,by1,rodape_y=858,962,970
+ if com_tarja:
+  grad=Image.new("RGB",(L-88,by1-by0),(4,56,200));gd=ImageDraw.Draw(grad)
+  for i in range(by1-by0):
+   t=i/max(1,by1-by0-1)
+   gd.line([0,i,L-88,i],fill=(int(4+7*t),int(56+43*t),int(200+55*t)))
+  mascara=Image.new("L",(L-88,by1-by0),0)
+  ImageDraw.Draw(mascara).rounded_rectangle([0,0,L-89,by1-by0-1],radius=34,fill=255)
+  img.paste(grad,(44,by0),mascara);d=ImageDraw.Draw(img)
+  centro_x=(L-130)/2
+  d.text((centro_x,by0+(34 if story else 10)),"CLIQUE AQUI",font=_arte_fonte(88 if story else 64),fill=(255,255,255),anchor="ma")
+  d.text((centro_x,by0+(140 if story else 72)),"E COMPRE NO MERCADO LIVRE",font=_arte_fonte(38 if story else 27),fill=(255,255,255),anchor="ma")
+  _arte_ml_maozinha(img,L-148,by0+(112 if story else 58),122 if story else 76)
+  d=ImageDraw.Draw(img)
+ elif faixa_amarela:
+  # faixa amarela inclinada da nova referencia, com setas para baixo
+  d.polygon([(24,by1),(92,by0),(L-24,by0),(L-24,by1)],fill=_ML_AMARELO)
+  chamada="CLIQUE NO LINK ABAIXO"
+  tam_chamada=64
+  while tam_chamada>44 and d.textlength(chamada,font=_arte_fonte(tam_chamada))>800:tam_chamada-=4
+  d.text((468,by0+5),chamada,font=_arte_fonte(tam_chamada),fill=_ML_NAVY,anchor="ma")
+  d.text((468,by0+70),"E COMPRE NO MERCADO LIVRE",font=_arte_fonte(30),fill=_ML_NAVY,anchor="ma")
+  _arte_ml_setas(d,L-92,(by0+by1)/2,64)
+ # rodape de publicidade de afiliado, inteiro e com margem inferior
+ d.text((L/2,rodape_y),"Ideia Shop • Publicidade de afiliado",font=_arte_fonte(32),fill=_ML_NAVY,anchor="ma")
+ d.text((L/2,rodape_y+38),"Confira o preço ao acessar a oferta.",font=_arte_fonte(28,False),fill=_ML_NAVY,anchor="ma")
+ saida=io.BytesIO();img.save(saida,"JPEG",quality=92,optimize=True)
+ return saida.getvalue()
+
 # Identidade da plataforma de origem (uso nominativo de afiliado: a arte
 # diz "oferta no X" e o rodapé identifica a Ideia Shop/link de afiliado,
 # sem se passar pela plataforma). Padrão para TODOS os produtos.
@@ -5208,12 +5489,16 @@ ARTE_PLATAFORMA={
  "SHEIN":{"fundo":(16,16,20),"texto":(255,255,255),"nome":"SHEIN"},
  "KaBuM!":{"fundo":(255,101,0),"texto":(255,255,255),"nome":"KaBuM!"},
 }
-def _gerar_arte_publicacao(o,canal="Instagram",foto=None):
+def _gerar_arte_publicacao(o,canal="Instagram",foto=None,formato="feed"):
  """Arte padrão 1080x1080 estilo página do produto da plataforma de
  origem: foto original em maior resolução, fundo branco, cabeçalho com
  a identidade da plataforma, título, preço grande, antigo riscado,
  % OFF e chamada. Avaliação/vendidos/frete/cupom só se reais do
- cadastro. Sem foto/preço, aviso em português — nada inventado."""
+ cadastro. Sem foto/preço, aviso em português — nada inventado.
+ Mercado Livre usa o padrão oficial 2.9.0; os demais marketplaces
+ mantêm esta arte sem alteração."""
+ if _eh_ml(o):
+  return _gerar_arte_ml(o,canal,foto,formato)
  titulo,preco,antigo=_normalizar_oferta_ml(o.title,o.price,o.old_price,o.affiliate_url)
  if not preco or float(preco)<=0:
   raise HTTPException(400,"Este anúncio está sem preço cadastrado. Confira o preço em Minhas ofertas antes de publicar — a arte não inventa preço.")
@@ -5283,19 +5568,28 @@ def _gerar_arte_publicacao(o,canal="Instagram",foto=None):
   font=_arte_fonte(27,False),fill=(140,140,140),anchor="lm")
  saida=io.BytesIO();img.save(saida,"JPEG",quality=92,optimize=True)
  return saida.getvalue()
-def _arte_url_publica(offer_id,canal):
+def _arte_url_publica(offer_id,canal,formato="feed"):
  base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com").rstrip("/")
- return f"{base}/api/arte-publicacao/{offer_id}.jpg?canal={quote(canal)}&v={VERSAO}"
+ extra="&formato=story" if str(formato).lower()=="story" else ""
+ return f"{base}/api/arte-publicacao/{offer_id}.jpg?canal={quote(canal)}{extra}&v={VERSAO}"
 @app.get("/api/arte-publicacao/{offer_id}.jpg")
-def arte_publicacao(offer_id:int,canal:str="Instagram"):
+def arte_publicacao(offer_id:int,canal:str="Instagram",formato:str="feed"):
  """Arte pública que a Meta busca ao publicar (e prévia para conferir).
- Só oferta ativa/divulgável; sem foto/preço responde o aviso, sem fingir."""
- canal="Facebook" if str(canal).lower().startswith("face") else "Instagram"
+ Só oferta ativa/divulgável; sem foto/preço responde o aviso, sem fingir.
+ Mercado Livre: padrão oficial 2.9.0 (Facebook com botão azul e link
+ clicável no início da legenda; feed do Instagram com faixa amarela
+ CLIQUE NO LINK ABAIXO e clique real pelo link na bio; Story 9:16
+ com botão azul para a figurinha de link)."""
+ c=str(canal or "").strip().lower()
+ canal=("Facebook" if c.startswith("face") else "Story" if c.startswith("story") else
+  "WhatsApp" if c.startswith("whats") else "Telegram" if c.startswith("tele") else
+  "Vitrine" if c.startswith("vitr") else "Instagram")
+ formato="story" if str(formato or "").lower()=="story" or canal=="Story" else "feed"
  with Session() as s:
   o=s.query(Offer).filter_by(id=offer_id).first()
   if not o or not _oferta_divulgavel(o):
    raise HTTPException(404,"Oferta indisponível para arte de publicação.")
-  dados=_gerar_arte_publicacao(o,canal)
+  dados=_gerar_arte_publicacao(o,canal,formato=formato)
  return Response(dados,media_type="image/jpeg",
   headers={"Cache-Control":"public, max-age=3600"})
 def _meta_caption(r,o=None):
@@ -5306,7 +5600,15 @@ def _meta_caption(r,o=None):
  texto=(_anuncio_texto(o,r.channel) if o is not None else (r.content or r.title or "")).strip()
  if "Link de afiliado" not in texto:
   texto+="\nLink de afiliado: podemos receber comissão, sem custo extra para você."
- if r.channel=="Instagram":
+ if r.channel=="Facebook" and o is not None and _eh_ml(o):
+  # Foto do Facebook nao aceita clique: a arte ML leva o botao azul
+  # da referencia e o link clicavel vai logo abaixo da foto, no
+  # inicio da legenda, direto para a rota rastreada que preserva o
+  # afiliado.
+  texto="🛒 CLIQUE AQUI E COMPRE NO MERCADO LIVRE: "+link+"?origem=Facebook\n\n"+texto
+ elif r.channel=="Instagram" and o is not None and _eh_ml(o):
+  texto+="\n\n🛒 CLIQUE NO LINK DA BIO E COMPRE NO MERCADO LIVRE: "+link
+ elif r.channel=="Instagram":
   texto+="\n\n🛒 Compre pelo link na bio: "+link
  elif link not in texto:
   texto+="\n\n🛒 Comprar oferta: "+link
@@ -5784,7 +6086,7 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
   _audit(s,p,"publicação criada",",".join(canais));s.commit()
   base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
   return {**_pub_dict(criadas[0]),"canais":canais,"criadas":len(criadas),"items":[_pub_dict(r) for r in criadas],
-  "share_url":_share_links(canais[0],criadas[0].content,f"{base}/ir/{o.id}"),
+  "share_url":_pub_dict(criadas[0])["share_url"],
   "aviso":f"{len(criadas)} publicação(ões) criada(s) para: {', '.join(canais)}. Publicação automática só após conexão oficial aprovada; até lá use o compartilhamento manual assistido."+(" "+WHATSAPP_STATUS+"." if any(_eh_whatsapp(c) for c in canais) else ""),"whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
 HORARIOS_AUTOMATICOS=[(9,0),(12,0),(19,0)]
 def _slots_horario_automatico(inicio,qtd=400):
