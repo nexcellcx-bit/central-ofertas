@@ -874,14 +874,15 @@ async function vRedes(){let items=[],meta={};try{const d=await api('/api/redes-s
  $('view').innerHTML=`<div class="card"><h2 style="margin-top:0">📱 Redes sociais</h2>
  <p>Publicação automática só com app/conta oficial aprovada. Facebook + Instagram conectam no cartão azul abaixo. Sem aprovação, o sistema prepara o conteúdo e abre o compartilhamento manual assistido.</p></div>
  ${metaCard}
- ${items.map((r,i)=>['Facebook','Instagram'].includes(r.platform)?'':`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
+ ${items.map((r,i)=>['Facebook','Instagram'].includes(r.platform)?'':(String(r.platform).startsWith('WhatsApp')?`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge('vermelho')}</h3>
+ <p><span class="badge">WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente</span><br><small>Sem QR, bot ou conector não-oficial. Para divulgar no WhatsApp, use <b>Criar divulgação → Compartilhar agora</b> (abre o wa.me com o texto pronto, 1 toque seu) e depois <b>Já compartilhei</b>. Facebook/Instagram oficiais continuam normais no cartão azul acima.</small></p></div>`:`<div class="card"><h3 style="margin-top:0">${esc(r.icone)} ${esc(r.platform)} ${statusBadge(r.semaforo)}</h3>
  <p><span class="badge">${esc(r.status)}</span><br><small>${esc(r.regra)}<br>${esc(r.solucao||'')}</small></p>
  <a href="${esc(r.cadastro)}" target="_blank" rel="noopener"><button class="navy">Abrir cadastro oficial</button></a>
  <label>Perfil / página / canal</label><input id="soc_handle_${i}" value="${esc(r.handle)}" placeholder="@seuperfil">
  <label>Token oficial (cole só aqui dentro)</label><div class="eye"><input id="soc_cred_${i}" type="password" autocomplete="off" placeholder="${r.credenciais_salvas?'Já salvo cifrado':'Token oficial aprovado'}">
  <button type="button" onclick="toggleEyeId('soc_cred_${i}')">👁️</button></div>
  <label><input type="checkbox" id="soc_consent_${i}" ${r.consent?'checked':''} style="width:auto"> Destinatários autorizaram receber (obrigatório no WhatsApp)</label><br>
- <button onclick="salvarRede(${i},'${esc(r.platform)}')">Salvar / conectar</button></div>`).join('')}`}
+ <button onclick="salvarRede(${i},'${esc(r.platform)}')">Salvar / conectar</button></div>`)).join('')}` }
 function copiarMetaRedirect(){const v=$('meta_redirect').value;navigator.clipboard&&navigator.clipboard.writeText(v);toast('Redirect URI copiado')}
 async function conectarMetaTokenSistema(){if($('meta_result'))$('meta_result').innerHTML='⏳ Validando o token na Meta e buscando a Página/Instagram...';
  try{const d=await api('/api/redes-sociais/meta/token-sistema',{method:'POST',body:JSON.stringify({token:$('meta_system_token').value})});toast(d.mensagem);vRedes()}
@@ -936,10 +937,10 @@ function iaProduto(id){produtoSelecionado=id;go('ia')}
 const SOCIAL_ICONS={"Instagram":"📸","Facebook":"👍","WhatsApp Business":"💬","TikTok":"🎵","Telegram":"✈️","YouTube":"▶️","Pinterest":"📌","Threads":"🧵"};
 function canaisCheck(prefix){return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0">
  ${SOCIALS.map(x=>`<label style="display:flex;align-items:center;gap:10px;border:2px solid #cbd5e1;border-radius:12px;padding:14px 12px;font-size:17px;font-weight:700;cursor:pointer;margin:0">
- <input type="checkbox" class="${prefix}_channel" value="${x}" ${x==='Instagram'?'checked':''} style="width:26px;height:26px;flex:none"> ${SOCIAL_ICONS[x]||''} ${x}</label>`).join('')}</div>
+ <input type="checkbox" class="${prefix}_channel" value="${x}" ${x==='Instagram'?'checked':''} style="width:26px;height:26px;flex:none"> ${SOCIAL_ICONS[x]||''} ${x}${x.startsWith('WhatsApp')?' <small>(manual)</small>':''}</label>`).join('')}</div>
  <div class="bar"><button type="button" class="sec sm" onclick="marcarCanais('${prefix}',true)">✅ Marcar todas</button>
  <button type="button" class="sec sm" onclick="marcarCanais('${prefix}',false)">Limpar</button></div>
- <small>Marque uma ou várias plataformas: o anúncio vai para todas as marcadas.</small>`}
+ <small>Marque uma ou várias plataformas: o anúncio vai para todas as marcadas. 💬 WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente (botão Compartilhar agora abre o wa.me).</small>`}
 function marcarCanais(prefix,v){document.querySelectorAll('.'+prefix+'_channel').forEach(x=>x.checked=v)}
 function canaisMarcados(prefix){return [...document.querySelectorAll('.'+prefix+'_channel:checked')].map(x=>x.value)}
 
@@ -948,7 +949,7 @@ const STATUS_ENVIO={enviados:{rotulo:'✅ Enviados',vazio:'Nenhuma divulgação 
  na_fila:{rotulo:'🟡 Na fila',vazio:'Nenhuma divulgação na fila/agendada agora.'},
  falta_compartilhar:{rotulo:'🟠 Falta compartilhar',vazio:'Nada faltando compartilhar. 🎉'},
  cancelados_pausados:{rotulo:'⚪ Cancelados/pausados',vazio:'Nenhuma divulgação cancelada ou pausada.'}};
-function grupoPublicacao(r){return r.grupo||(r.foi?'enviados':r.status==='agendada'?'na_fila':
+function grupoPublicacao(r){return r.grupo||(r.foi?'enviados':(String(r.channel||'').startsWith('WhatsApp')&&!['cancelada','removida','removida e republicada'].includes(r.status))?'falta_compartilhar':r.status==='agendada'?'na_fila':
  ['aguardando aprovação','manual assistida','aguardando conexão'].includes(r.status)?'falta_compartilhar':
  ['cancelada','pausada'].includes(r.status)?'cancelados_pausados':'outros')}
 function resumoEnvioHtml(r,modo){r=r||{};modo=modo||'lista';
@@ -1040,7 +1041,7 @@ async function divulgarTodos(){const btn=event?.target;const marcados=canaisMarc
  ${(d.paginas||[]).map(pg=>`<button type="button" class="kpi" style="text-align:left" onclick="verDivulgacoes('${esc(pg.canal)}')" aria-label="Ver divulgações de ${esc(pg.canal)}">
  <span>${SOCIAL_ICONS[pg.canal]||'📄'} <b>${esc(pg.canal)}</b></span>
  <b style="font-size:19px">${pg.criadas} anúncio(s)${pg.ja_na_fila?' · '+pg.ja_na_fila+' já na fila':''}</b>
- <span>${pg.rede_conectada?'🟢 Rede conectada — posta sozinha no horário':'🟠 Sem conexão oficial — falta compartilhar'}</span>
+ <span>${pg.rede_conectada?'🟢 Rede conectada — posta sozinha no horário':(String(pg.canal).startsWith('WhatsApp')?'🟠 WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente':'🟠 Sem conexão oficial — falta compartilhar')}</span>
  <span style="display:block;margin-top:4px"><small>⏰ ${(pg.horarios||[]).slice(0,4).map(h=>new Date(h).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})).join(' · ')||'sem horário novo'}</small></span>
  <span class="ver">Ver divulgações de ${esc(pg.canal)} ›</span></button>`).join('')}</div>
  ${(d.items||[]).map(r=>`<details><summary>${esc(r.rotulo||r.status)} — <b>${esc(r.title)}</b> · ${esc(r.channel)} ${r.scheduled_at?'· '+new Date(r.scheduled_at).toLocaleString('pt-BR'):''}</summary><p>${esc(r.resultado||'')} ${esc(r.proximo_passo||'')}</p><p style="white-space:pre-wrap">${esc(r.content)}</p></details>`).join('')}
@@ -1124,7 +1125,8 @@ async function vPiloto(){let d={};try{d=await api('/api/piloto-automatico')}catc
  <label><input type="checkbox" id="ap_enabled" ${d.enabled?'checked':''} style="width:auto"> Ativar piloto automático</label><br>
  <label><input type="checkbox" id="ap_paused" ${d.paused?'checked':''} style="width:auto"> Pausado</label>
  <h3>Marketplaces</h3>${check('ap_market',MARKETS,d.marketplaces)}
- <h3>Redes sociais</h3>${check('ap_channel',SOCIALS,d.channels)}
+ <h3>Redes sociais</h3>${check('ap_channel',SOCIALS.filter(x=>!x.startsWith('WhatsApp')),d.channels)}
+ <p><small>💬 WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente. O piloto automático não cria fila de WhatsApp.</small></p>
  <label>Categorias (separadas por vírgula)</label><input id="ap_cats" value="${esc((d.categories||[]).join(', '))}">
  <div class="f2"><div><label>Comissão mínima %</label><input id="ap_min" value="${d.min_commission||0}"></div>
  <div><label>Publicações por dia</label><input id="ap_day" type="number" value="${d.per_day||3}"></div>

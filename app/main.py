@@ -17,7 +17,17 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.8"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.9"
+# SEGURANÇA WhatsApp (28/12/2026): kill-switch FIXO no código, padrão
+# DESLIGADO e sem variável de ambiente para religar. Nenhum envio
+# automático, QR, bot ou conector não-oficial de WhatsApp nesta Central:
+# o canal é só compartilhamento manual do usuário (link wa.me). A fila
+# WhatsApp existente fica pausada/manual, sem apagar histórico. Facebook/
+# Instagram oficiais (Meta) NÃO são afetados. Religar exige conexão
+# oficial da Meta aprovada + nova versão do código.
+WHATSAPP_AUTOMATICO=False
+WHATSAPP_STATUS="WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente"
+def _eh_whatsapp(canal):return str(canal or "").strip().lower().startswith("whatsapp")
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -54,7 +64,7 @@ SOCIALS=["Instagram","Facebook","WhatsApp Business","TikTok","Telegram","YouTube
 SOCIAL_INFO={
 "Instagram":{"icone":"📸","cadastro":"https://business.facebook.com/","regra":"Publicação automática exige app Meta aprovado e conta profissional."},
 "Facebook":{"icone":"👍","cadastro":"https://business.facebook.com/","regra":"Publicação automática exige Página e permissões Meta aprovadas."},
-"WhatsApp Business":{"icone":"💬","cadastro":"https://business.whatsapp.com/","regra":"Só contatos com consentimento; modelos e limites da Meta."},
+"WhatsApp Business":{"icone":"💬","cadastro":"https://business.whatsapp.com/","regra":"WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente (link wa.me, 1 toque seu). Sem QR/bot/conector não-oficial."},
 "TikTok":{"icone":"🎵","cadastro":"https://developers.tiktok.com/","regra":"Content Posting API exige aprovação do app."},
 "Telegram":{"icone":"✈️","cadastro":"https://core.telegram.org/bots","regra":"Bot precisa ser administrador do canal/grupo autorizado."},
 "YouTube":{"icone":"▶️","cadastro":"https://console.cloud.google.com/","regra":"YouTube Data API exige projeto Google e OAuth."},
@@ -350,7 +360,7 @@ def health():
  try:
   with Session() as s:s.execute(text("SELECT 1"))
  except Exception:return JSONResponse(status_code=503,content={"ok":False,"versao":VERSAO,"banco":"indisponível"})
- return {"ok":True,"sistema":"IDEIA TECNOLOGIA Central de Ofertas","versao":VERSAO,"banco":"conectado"}
+ return {"ok":True,"sistema":"IDEIA TECNOLOGIA Central de Ofertas","versao":VERSAO,"banco":"conectado","whatsapp_automatico":WHATSAPP_AUTOMATICO,"whatsapp_status":WHATSAPP_STATUS}
 @app.get("/")
 def home():return FileResponse(BASE/"static/index.html")
 # Logomarca Ideia Shop enviada pelo Renilson (27/12), servida em /logo-ideia-shop.jpg
@@ -3477,8 +3487,9 @@ def rafael(texto):
                 "quando a Meta confirma Página e Instagram. Depois disso, "
                 "Divulgar TODOS agenda e a Central posta sozinha no "
                 "horário; o log mostra enviado ou o erro exato. Status do "
-                "WhatsApp a Meta não libera postar por sistema: continua "
-                "manual, sem conexão não-oficial que arrisca banir o número. "
+                "WhatsApp está desconectado por segurança: somente "
+                "conexão oficial; compartilhe manualmente pelo link "
+                "wa.me. Sem QR/bot/conector não-oficial. "
                 "Se travar, mande print pelo clipe 📎 sem mostrar o token.",
                 "duvida", None)
     # vendedor: ajuda pratica de divulgacao, resposta na hora
@@ -3490,8 +3501,11 @@ def rafael(texto):
                 "Para todos de uma vez, use Divulgar TODOS no topo da "
                 "mesma tela, que gera e agenda todos em fila. Depois compartilhe o link da "
                 "sua vitrine nos Reels/TikTok, status do WhatsApp, grupos "
-                "que permitem ofertas e na bio das redes. WhatsApp so "
-                "para quem autorizou receber. Anuncio pago so com "
+                "que permitem ofertas e na bio das redes. WhatsApp esta "
+                "desconectado por seguranca (somente conexao oficial): "
+                "compartilhe manualmente pelo botao Compartilhar agora "
+                "(link wa.me), so para quem autorizou receber. "
+                "Anuncio pago so com "
                 "autorizacao do administrador Renilson.", "duvida", None)
     if tem("importar", "colar o link", "link do produto", "meli.la",
            "preencher automatico", "preenche sozinho"):
@@ -4237,6 +4251,8 @@ def _pub_estado(r):
  st=r.status or ""
  if st in ("publicada","publicada manualmente","enviada"):
   return {"foi":True,"rotulo":"✅ Enviado / publicado","resultado":"Foi: anúncio publicado.","proximo_passo":"Nada a fazer."}
+ if _eh_whatsapp(r.channel) and not WHATSAPP_AUTOMATICO and st not in ("cancelada","removida","removida e republicada"):
+  return {"foi":False,"rotulo":"🟠 Falta compartilhar — WhatsApp manual","resultado":WHATSAPP_STATUS+".","proximo_passo":"Toque em Compartilhar agora (abre o WhatsApp com o texto pronto), poste e depois em Já compartilhei. Nada é enviado sozinho."}
  if st=="agendada":
   return {"foi":False,"rotulo":"🟡 Na fila — ainda não foi","resultado":"Ainda não foi: está agendado na fila.","proximo_passo":"Aguardar o horário; a rede oficial conectada envia."}
  if st in ("aguardando aprovação","manual assistida","aguardando conexão"):
@@ -4254,6 +4270,7 @@ def _log_dict(x):
 def _pub_grupo(r):
  """Grupo dos 4 cartões clicáveis do resumo de envio (área verde)."""
  if _pub_estado(r)["foi"]:return "enviados"
+ if _eh_whatsapp(r.channel) and not WHATSAPP_AUTOMATICO and r.status not in ("cancelada","removida","removida e republicada"):return "falta_compartilhar"
  if r.status=="agendada":return "na_fila"
  if r.status in ("aguardando aprovação","manual assistida","aguardando conexão"):return "falta_compartilhar"
  if r.status in ("cancelada","pausada","removida","removida e republicada"):return "cancelados_pausados"
@@ -4270,7 +4287,7 @@ def _pub_dict(r,logs=None,meta_canais=None):
  "status":r.status,"scheduled_at":r.scheduled_at.isoformat() if r.scheduled_at else None,
  "published_at":r.published_at.isoformat() if r.published_at else None,"error":r.error,"campaign":r.campaign,
  "created_at":r.created_at.isoformat() if r.created_at else None,"external_id":getattr(r,"external_id","") or "","external_url":getattr(r,"external_url","") or "",
-  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),"meta_conectado":bool(meta_canais and r.channel in meta_canais),**_pub_estado(r)}
+  "share_url":_share_links(r.channel,r.content,f"{base}/ir/{r.offer_id}"),"grupo":_pub_grupo(r),"meta_conectado":bool(meta_canais and r.channel in meta_canais and not _eh_whatsapp(r.channel)),"whatsapp_automatico":WHATSAPP_AUTOMATICO if _eh_whatsapp(r.channel) else None,"whatsapp_status":WHATSAPP_STATUS if _eh_whatsapp(r.channel) else "",**_pub_estado(r)}
  if logs is not None:d["log"]=[_log_dict(x) for x in logs]
  return d
 def _campaign_dict(r):
@@ -4502,7 +4519,7 @@ META_GUIA=[
  "4) Se houver mais de uma Página, escolha a certa na lista. A Central testa na Graph API e só marca verde quando a Meta confirma.",
  "5) Conectado: em Criar divulgação marque Facebook/Instagram e use Divulgar TODOS — a Central agenda e posta sozinha no horário, com log de enviado/erro. Instagram exige foto pública do produto.",
  "Alternativa manual: os campos de ID/token da Página continuam abaixo, para quem já tem token da Página.",
- "Status do WhatsApp: a Meta não libera nenhum sistema postar no Status automaticamente. Continua manual (1 toque seu); conexão não-oficial por QR arrisca banir o número e não é usada aqui."]
+ "WhatsApp desconectado por segurança — somente conexão oficial; compartilhe manualmente (1 toque seu no link wa.me). Sem QR/bot/conector não-oficial."]
 META_GUIA_TOKEN_SISTEMA=[
  "Configurações da empresa → Usuários → Usuários do sistema → adicionar Ideia Shop.",
  "Atribuir o app Ideia Shop, a Página Ideia Shop e o Instagram conexcell_cx ao usuário do sistema.",
@@ -5447,17 +5464,33 @@ def redes_get(authorization:str|None=Header(None)):
  p=auth(authorization)
  with Session() as s:
   rows={r.platform:r for r in s.query(SocialAccount).filter_by(tenant_id=tenant(p)).all()}
-  return {"items":[{"platform":x,**SOCIAL_INFO[x],"handle":rows[x].handle if x in rows else "",
-  "credenciais_salvas":bool(x in rows and rows[x].credentials_enc),"consent":bool(x in rows and rows[x].consent),
-  "status":(rows[x].status or "não conectado") if x in rows else "não conectado",
-  "semaforo":"verde" if x in rows and rows[x].status=="conectado" else ("amarelo" if x in rows and rows[x].credentials_enc else "vermelho"),"solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.","ultimo_erro":(rows[x].last_error or "") if x in rows else "",
-   "external_id":(getattr(rows[x],"external_id","") or "") if x in rows else "","account_name":(getattr(rows[x],"account_name","") or "") if x in rows else "",
-   "last_test_at":rows[x].last_test_at.isoformat() if x in rows and getattr(rows[x],"last_test_at",None) else None} for x in SOCIALS],
-   "meta":_meta_estado(s,tenant(p))}
+  items=[]
+  for x in SOCIALS:
+   r=rows.get(x)
+   item={"platform":x,**SOCIAL_INFO[x],"handle":r.handle if r else "",
+   "credenciais_salvas":bool(r and r.credentials_enc),"consent":bool(r and r.consent),
+   "status":(r.status or "não conectado") if r else "não conectado",
+   "semaforo":"verde" if r and r.status=="conectado" else ("amarelo" if r and r.credentials_enc else "vermelho"),
+   "solucao":"Verde só com app oficial aprovado. Amarelo: aguardando aprovação. Vermelho: abra o cadastro oficial ou use compartilhamento manual assistido.",
+   "ultimo_erro":(r.last_error or "") if r else "",
+   "external_id":(getattr(r,"external_id","") or "") if r else "",
+   "account_name":(getattr(r,"account_name","") or "") if r else "",
+   "last_test_at":r.last_test_at.isoformat() if r and getattr(r,"last_test_at",None) else None}
+   if _eh_whatsapp(x) and not WHATSAPP_AUTOMATICO:
+    # Kill-switch: mesmo que exista cadastro antigo, WhatsApp aparece
+    # desconectado e nenhuma credencial antiga é usada/enviada.
+    item.update({"status":WHATSAPP_STATUS,"semaforo":"vermelho","credenciais_salvas":False,
+     "solucao":WHATSAPP_STATUS+" (botão Compartilhar agora abre o wa.me com o texto pronto).",
+     "whatsapp_automatico":False,"ultimo_erro":""})
+   items.append(item)
+  return {"items":items,"meta":_meta_estado(s,tenant(p)),
+   "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
 @app.put("/api/redes-sociais")
 def redes_put(b:SocialIn,authorization:str|None=Header(None)):
  p=auth(authorization)
  if b.platform not in SOCIALS:raise HTTPException(400,"Rede social inválida")
+ if _eh_whatsapp(b.platform) and not WHATSAPP_AUTOMATICO:
+  raise HTTPException(400,WHATSAPP_STATUS+". Não conecte token/QR/bot aqui; use Compartilhar agora (wa.me) na fila de divulgação.")
  if b.platform in ("Facebook","Instagram"):raise HTTPException(400,"Facebook/Instagram conectam no cartão azul 📘📸 Meta no topo de Redes sociais (ID da Página + token da Página).")
  with Session() as s:
   r=s.query(SocialAccount).filter_by(tenant_id=tenant(p),platform=b.platform).first() or SocialAccount(tenant_id=tenant(p),platform=b.platform)
@@ -5655,6 +5688,7 @@ def publicacoes_get(authorization:str|None=Header(None)):
   canais=_meta_canais_conectados(s,tid)
   return {"items":[_pub_dict(r,por_pub.get(r.id,[]),canais) for r in rows],"resumo":_pub_resumo(todas),
   "reclassificadas_meta":reclassificadas,"meta":_meta_estado(s,tid),
+  "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS},
   "log":[_log_dict(x) for x in logs]}
 class TesteMetaIn(BaseModel):republicar:int=0;offer_id:int=0
 @app.post("/api/publicacoes/teste-meta")
@@ -5736,8 +5770,8 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
   criadas=[]
   for canal in canais:
    social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=canal).first()
-   conectado=bool(social and social.status=="conectado")
-   status=b.status if b.status in ("rascunho","aguardando aprovação") else ("agendada" if when and conectado else "aguardando aprovação")
+   conectado=bool(canal in ("Facebook","Instagram") and social and social.status=="conectado")
+   status="manual assistida" if _eh_whatsapp(canal) and not WHATSAPP_AUTOMATICO else (b.status if b.status in ("rascunho","aguardando aprovação") else ("agendada" if when and conectado else "aguardando aprovação"))
    content=b.content.strip() or _offer_text(o,canal)
    dedupe=hashlib.sha256(f"{tid}|{o.id}|{canal}|{when}|{content}".encode()).hexdigest()
    r=s.query(Publication).filter_by(dedupe_key=dedupe).first()
@@ -5751,7 +5785,7 @@ def publicacoes_post(b:PublicationIn,authorization:str|None=Header(None)):
   base=os.environ.get("PUBLIC_BASE_URL","https://central-ofertas-ideia.onrender.com")
   return {**_pub_dict(criadas[0]),"canais":canais,"criadas":len(criadas),"items":[_pub_dict(r) for r in criadas],
   "share_url":_share_links(canais[0],criadas[0].content,f"{base}/ir/{o.id}"),
-  "aviso":f"{len(criadas)} publicação(ões) criada(s) para: {', '.join(canais)}. Publicação automática só após conexão oficial aprovada; até lá use o compartilhamento manual assistido."}
+  "aviso":f"{len(criadas)} publicação(ões) criada(s) para: {', '.join(canais)}. Publicação automática só após conexão oficial aprovada; até lá use o compartilhamento manual assistido."+(" "+WHATSAPP_STATUS+"." if any(_eh_whatsapp(c) for c in canais) else ""),"whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
 HORARIOS_AUTOMATICOS=[(9,0),(12,0),(19,0)]
 def _slots_horario_automatico(inicio,qtd=400):
  """Horários automáticos de divulgação: 09:00, 12:00 e 19:00
@@ -5794,8 +5828,8 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
   criadas=[];ja_na_fila=0;resumo={}
   for canal in canais:
    social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=canal).first()
-   conectado=bool(social and social.status=="conectado")
-   status="agendada" if conectado else "aguardando aprovação"
+   conectado=bool(canal in ("Facebook","Instagram") and social and social.status=="conectado")
+   status="manual assistida" if _eh_whatsapp(canal) and not WHATSAPP_AUTOMATICO else ("agendada" if conectado else "aguardando aprovação")
    pendentes={r.offer_id for r in s.query(Publication).filter(
     Publication.tenant_id==tid,Publication.channel==canal,
     Publication.status.in_(["agendada","aguardando aprovação","aguardando conexão","manual assistida"])).all()}
@@ -5824,7 +5858,7 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
     if slots_auto:idx_auto+=1
     else:slot=slot+timedelta(minutes=intervalo)
    resumo[canal]={"criadas":feitas,"ja_na_fila":ja,"status":status,
-    "rede_conectada":conectado,"horarios":horarios_canal,
+    "rede_conectada":conectado,"whatsapp_status":WHATSAPP_STATUS if _eh_whatsapp(canal) else "","horarios":horarios_canal,
     "primeiro_horario":horarios_canal[0] if horarios_canal else None}
    ja_na_fila+=ja
   _audit(s,p,"divulgar todos",f"{','.join(canais)}/{len(criadas)}/{ja_na_fila}")
@@ -5837,7 +5871,7 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
    "horario_automatico":bool(b.horario_automatico),
    "horarios_automaticos":["09:00","12:00","19:00"] if b.horario_automatico else [],
    "paginas":[{"canal":c,"criadas":resumo[c]["criadas"],"ja_na_fila":resumo[c]["ja_na_fila"],
-    "status":resumo[c]["status"],"rede_conectada":resumo[c]["rede_conectada"],
+    "status":resumo[c]["status"],"rede_conectada":resumo[c]["rede_conectada"],"whatsapp_status":resumo[c].get("whatsapp_status",""),
     "horarios":resumo[c]["horarios"]} for c in canais],
    "status":resumo[canais[0]]["status"],"rede_conectada":resumo[canais[0]]["rede_conectada"],
    "items":[_pub_dict(r) for r in criadas],"resumo_fila":resumo_fila,"log":[_log_dict(x) for x in logs],
@@ -5846,7 +5880,9 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
    if criadas else f"Nada novo entrou: {ja_na_fila} já estava(m) na fila e não duplicou.",
    "aviso":(f"{len(criadas)} anúncio(s) gerado(s) para {', '.join(canais)}, um a cada {intervalo} min em cada plataforma. "
     "Plataforma sem conexão oficial fica aguardando aprovação para compartilhar manualmente — nada é publicado fingindo conexão.")
-   +(" Produtos já na fila não foram duplicados." if ja_na_fila else "")}
+   +(" Produtos já na fila não foram duplicados." if ja_na_fila else "")
+   +(" "+WHATSAPP_STATUS+" — os itens de WhatsApp ficam em Falta compartilhar para você enviar pelo wa.me." if any(_eh_whatsapp(c) for c in canais) else ""),
+   "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
 
 class RemoverRepublicarIn(BaseModel):modo:str=""
 @app.post("/api/publicacoes/{pid}/remover-republicar")
@@ -5924,7 +5960,10 @@ def publicacao_acao(pid:int,body:dict,authorization:str|None=Header(None)):
  with Session() as s:
   r=s.query(Publication).filter_by(id=pid,tenant_id=tenant(p)).first()
   if not r:raise HTTPException(404,"Publicação não encontrada")
-  if acao in ("aprovar","publicar-agora"):
+  if acao in ("aprovar","publicar-agora") and _eh_whatsapp(r.channel) and not WHATSAPP_AUTOMATICO:
+   if acao=="publicar-agora":raise HTTPException(400,WHATSAPP_STATUS+". Toque em Compartilhar agora (wa.me) e depois em Já compartilhei.")
+   r.status="manual assistida";r.error=WHATSAPP_STATUS
+  elif acao in ("aprovar","publicar-agora"):
    social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
    if r.channel in ("Facebook","Instagram") and social and social.status=="conectado":
     if acao=="aprovar" and r.scheduled_at and _aware(r.scheduled_at)>now():r.status="agendada"
@@ -5968,9 +6007,11 @@ def piloto_get(authorization:str|None=Header(None)):
  with Session() as s:
   r=s.query(Automation).filter_by(tenant_id=tenant(p)).first()
   if not r:return {"enabled":False,"paused":False,"marketplaces":[],"categories":[],"channels":[],"min_commission":0,
-  "per_day":3,"times":["09:00","15:00","19:00"],"interval_minutes":180,"budget_limit":0,"approval":"manual","last_run":None}
+  "per_day":3,"times":["09:00","15:00","19:00"],"interval_minutes":180,"budget_limit":0,"approval":"manual","last_run":None,
+  "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
   return {"enabled":bool(r.enabled),"paused":bool(r.paused),"marketplaces":_json_list(r.marketplaces),
-  "categories":_json_list(r.categories),"channels":_json_list(r.channels),"min_commission":r.min_commission,
+  "categories":_json_list(r.categories),"channels":[c for c in _json_list(r.channels) if not _eh_whatsapp(c)],"min_commission":r.min_commission,
+  "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS},
   "per_day":r.per_day,"times":_json_list(r.times),"interval_minutes":r.interval_minutes,"budget_limit":r.budget_limit,
   "approval":r.approval,"last_run":r.last_run.isoformat() if r.last_run else None}
 @app.put("/api/piloto-automatico")
@@ -5979,7 +6020,7 @@ def piloto_put(b:AutomationIn,authorization:str|None=Header(None)):
  with Session() as s:
   r=s.query(Automation).filter_by(tenant_id=tid).first() or Automation(tenant_id=tid)
   r.enabled=1 if b.enabled else 0;r.paused=1 if b.paused else 0;r.marketplaces=json.dumps(b.marketplaces)
-  r.categories=json.dumps(b.categories);r.channels=json.dumps(b.channels);r.min_commission=max(0,b.min_commission)
+  r.categories=json.dumps(b.categories);r.channels=json.dumps([c for c in b.channels if not _eh_whatsapp(c)])  # piloto nunca inclui WhatsApp (kill-switch);r.min_commission=max(0,b.min_commission)
   u=_user(s,p);r.per_day=max(1,min(b.per_day,PLAN_LIMITS[_plan_key(u)]["publicacoes_dia"]))
   r.times=json.dumps(sorted(set(x for x in b.times if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",x)))[:10] or ["09:00"])
   r.interval_minutes=max(15,b.interval_minutes);r.budget_limit=max(0,b.budget_limit)
@@ -5992,7 +6033,7 @@ def _run_autopilot(s,tid,force=False):
  inicio=datetime(today.year,today.month,today.day,tzinfo=tz).astimezone(timezone.utc)
  existing=s.query(Publication).filter(Publication.tenant_id==tid,Publication.created_at>=inicio).count()
  offers=s.query(Offer).filter_by(tenant_id=tid,active=1).all()
- markets=_json_list(cfg.marketplaces);cats=_json_list(cfg.categories);channels=_json_list(cfg.channels) or ["WhatsApp Business"]
+ markets=_json_list(cfg.marketplaces);cats=_json_list(cfg.categories);channels=[c for c in _json_list(cfg.channels) if not _eh_whatsapp(c)]  # sem padrão WhatsApp: piloto não gera fila WhatsApp
  offers=[o for o in offers if (not markets or o.marketplace in markets) and (not cats or o.category in cats)
  and (o.commission_rate or 0)>=(cfg.min_commission or 0) and _oferta_divulgavel(o)]
  offers.sort(key=lambda o:(-bool(o.featured),-(o.commission_rate or 0),o.price))
@@ -6003,10 +6044,10 @@ def _run_autopilot(s,tid,force=False):
    content=_offer_text(o,channel);dedupe=hashlib.sha256(f"auto|{tid}|{today}|{o.id}|{channel}".encode()).hexdigest()
    if s.query(Publication).filter_by(dedupe_key=dedupe).first():continue
    social=s.query(SocialAccount).filter_by(tenant_id=tid,platform=channel).first()
-   status="aguardando aprovação" if cfg.approval=="manual" else ("agendada" if social and social.status=="conectado" else "aguardando conexão")
+   status="aguardando aprovação" if cfg.approval=="manual" else ("agendada" if channel in ("Facebook","Instagram") and social and social.status=="conectado" else "aguardando conexão")
    s.add(Publication(tenant_id=tid,offer_id=o.id,channel=channel,title=o.title,content=content,media_url=o.image_url,
    status=status,scheduled_at=now(),dedupe_key=dedupe,campaign="Piloto automático"));created+=1
- cfg.last_run=now();s.commit();return {"criadas":created,"motivo":"fila criada sem duplicar; publicação externa depende de conexão oficial"}
+ cfg.last_run=now();s.commit();return {"criadas":created,"motivo":"fila criada sem duplicar; publicação externa depende de conexão oficial. "+WHATSAPP_STATUS+"." if not WHATSAPP_AUTOMATICO else "fila criada sem duplicar; publicação externa depende de conexão oficial"}
 @app.post("/api/piloto-automatico/executar")
 def piloto_executar(authorization:str|None=Header(None)):
  p=auth(authorization)
@@ -6993,14 +7034,16 @@ def auto_divulgar_melhores(marketplace:str,b:DivulgarMelhoresIn,authorization:st
    content=_offer_text(o,b.channel)
    dedupe=hashlib.sha256(f"auto|{tid}|{o.id}|{b.channel}|{now().date()}".encode()).hexdigest()
    if s.query(Publication).filter_by(dedupe_key=dedupe).first():continue
-   status="agendada" if when and social and social.status=="conectado" else "aguardando aprovação"
+   status="manual assistida" if _eh_whatsapp(b.channel) and not WHATSAPP_AUTOMATICO else ("agendada" if when and b.channel in ("Facebook","Instagram") and social and social.status=="conectado" else "aguardando aprovação")
    s.add(Publication(tenant_id=tid,offer_id=o.id,channel=b.channel,title=o.title,content=content,
     media_url=o.image_url,status=status,scheduled_at=when,dedupe_key=dedupe,
     campaign=f"{marketplace} automático"));criadas+=1
   _audit(s,p,"divulgar melhores",marketplace);s.commit()
   return {"ok":True,"criadas":criadas,
    "aviso":"Textos gerados com dados reais e identificação de link de afiliado. "
-   "Publicação automática só com rede social oficial conectada; senão fica aguardando aprovação/manual assistida."}
+   "Publicação automática só com rede social oficial conectada; senão fica aguardando aprovação/manual assistida."
+   +(" "+WHATSAPP_STATUS+"." if _eh_whatsapp(b.channel) else ""),
+   "whatsapp":{"automatico":WHATSAPP_AUTOMATICO,"status":WHATSAPP_STATUS}}
 _sync_em_andamento=set()
 def _rodar_sync_agendado(tid,marketplace):
  chave=(tid,marketplace)
@@ -7060,6 +7103,13 @@ def _scheduler():
     due=[r for r in due if not r.next_retry_at or _aware(r.next_retry_at)<=now()]
     due+= [r for r in s.query(Publication).filter(Publication.status=="erro",Publication.next_retry_at.isnot(None),Publication.next_retry_at<=now()).all() if (r.attempts or 0)<3]
     for r in due:
+     if _eh_whatsapp(r.channel) and not WHATSAPP_AUTOMATICO:
+      # Fila WhatsApp pausada por segurança: não envia, não tenta de
+      # novo, não apaga. Fica manual assistida p/ compartilhar (wa.me).
+      if r.status!="manual assistida" or r.error!=WHATSAPP_STATUS:
+       r.status="manual assistida";r.error=WHATSAPP_STATUS;r.next_retry_at=None
+       _pub_log(s,r,"whatsapp pausado por segurança",WHATSAPP_STATUS)
+      continue
      social=s.query(SocialAccount).filter_by(tenant_id=r.tenant_id,platform=r.channel).first()
      if r.channel in ("Facebook","Instagram") and social and social.status=="conectado":
       _tentar_publicar_meta(s,r)

@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.8'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.9'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.8'
+ diag=diag.json();assert diag['versao']=='2.8.9'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -655,7 +655,7 @@ def test_meta_facebook_instagram_automatico_260(monkeypatch):
  import app.main as main
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1064,7 +1064,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1153,7 +1153,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1223,7 +1223,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1307,7 +1307,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
  for k in list(main.attempts):
@@ -1381,7 +1381,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
 def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
  import app.main as main, io
  from PIL import Image
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  # candidatas em maior resolucao da mesma foto, por plataforma
  ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
  assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
@@ -1418,7 +1418,7 @@ def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
 
 def test_287_sincronizacao_precos_ml(monkeypatch):
  import app.main as main
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  assert 'Sincronizar preços agora' in c.get('/').text
  r=c.post('/api/login',json={'username':'admin','password':'admin123'})
  h={'Authorization':'Bearer '+r.json()['token']}
@@ -1473,7 +1473,7 @@ def test_288_remover_e_republicar(monkeypatch):
  import app.main as main
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.8'
+ assert c.get('/health').json()['versao']=='2.8.9'
  html=c.get('/').text
  for m in ['Remover e republicar','removerRepublicar','API oficial não apaga publicação do feed',
            'Já arquivei/apaguei','Republicar já e arquivar a antiga depois']:
@@ -1553,3 +1553,88 @@ def test_288_remover_e_republicar(monkeypatch):
  assert j['ok'] is True and j['item_antigo']['status']=='removida e republicada'
  itens={x['id']:x for x in c.get('/api/publicacoes',headers=h).json()['items']}
  assert any('arquivada pelo vendedor' in x['action'] for x in itens[ig_id]['log'])
+
+def test_289_whatsapp_desligado_killswitch(monkeypatch):
+ # Seguranca 28/12: WhatsApp automatico DESLIGADO (kill-switch fixo).
+ # Fila WhatsApp pausada/manual sem apagar; FB/IG oficiais intactos.
+ import app.main as main
+ from datetime import datetime,timedelta,timezone
+ assert main.WHATSAPP_AUTOMATICO is False
+ saude=c.get('/health').json()
+ assert saude['versao']=='2.8.9' and saude['whatsapp_automatico'] is False
+ assert 'desconectado por segurança' in saude['whatsapp_status']
+ html=c.get('/').text
+ for m in ['WhatsApp desconectado por segurança','(manual)','compartilhe manualmente']:
+  assert m in html,m
+ for k in list(main.attempts):
+  if k.startswith('cadastro:'):main.attempts[k]=[]
+ r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Whats 289','email':'whats289@example.com',
+  'whatsapp':'(99) 97777-6289','senha':'senha123','repita_senha':'senha123','desejo':'whats'})
+ assert r.status_code==201,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ o=c.post('/api/ofertas',headers=h,json={'title':'Produto Whats 289','marketplace':'Mercado Livre',
+  'price':99.9,'old_price':199.9,'image_url':'https://example.com/p289.jpg',
+  'affiliate_url':'https://meli.la/whats289','commission_rate':10})
+ assert o.status_code==201,o.text;oid=o.json()['id']
+ # conectar WhatsApp (token/QR/bot) recusado, nada salvo como conectado
+ r=c.put('/api/redes-sociais',headers=h,json={'platform':'WhatsApp Business','handle':'x','credentials':'token-qualquer','consent':1})
+ assert r.status_code==400 and 'desconectado por segurança' in r.json()['detail']
+ redes=c.get('/api/redes-sociais',headers=h).json()
+ wa=[x for x in redes['items'] if x['platform']=='WhatsApp Business'][0]
+ assert wa['semaforo']=='vermelho' and wa['whatsapp_automatico'] is False
+ assert 'desconectado por segurança' in wa['status'] and wa['credenciais_salvas'] is False
+ assert redes['whatsapp']['automatico'] is False
+ # divulgar TODOS com WhatsApp: entra manual assistida/falta compartilhar, share wa.me mantido
+ d=c.post('/api/publicacoes/divulgar-todos',headers=h,json={'channels':['WhatsApp Business'],'channel':'WhatsApp Business','horario_automatico':1})
+ assert d.status_code==201,d.text;j=d.json()
+ assert j['criadas']==1 and j['whatsapp']['automatico'] is False
+ item=j['items'][0]
+ assert item['status']=='manual assistida' and item['grupo']=='falta_compartilhar' and item['foi'] is False
+ assert item['share_url'].startswith('https://wa.me/?text=')
+ assert 'desconectado por segurança' in item['resultado']
+ assert j['paginas'][0]['rede_conectada'] is False
+ assert 'desconectado por segurança' in j['paginas'][0]['whatsapp_status']
+ pid=item['id']
+ # publicar-agora WhatsApp recusado; aprovar mantem manual (nunca agenda/envia)
+ r=c.post(f'/api/publicacoes/{pid}/acao',headers=h,json={'acao':'publicar-agora'})
+ assert r.status_code==400 and 'desconectado por segurança' in r.json()['detail']
+ r=c.post(f'/api/publicacoes/{pid}/acao',headers=h,json={'acao':'aprovar'})
+ assert r.status_code==200 and r.json()['status']=='manual assistida' and r.json()['grupo']=='falta_compartilhar'
+ # item WhatsApp antigo agendado/vencido (fila existente): nao apaga, vira falta compartilhar
+ with main.Session() as s:
+  tid=s.query(main.Offer).get(oid).tenant_id
+  antigo=main.Publication(tenant_id=tid,offer_id=oid,channel='WhatsApp Business',title='Produto Whats 289',
+   content='antigo',status='agendada',scheduled_at=datetime.now(timezone.utc)-timedelta(hours=2),
+   dedupe_key='whats289-antigo')
+  # mesmo com SocialAccount WhatsApp 'conectado' legado, nao vira automatico
+  s.add(main.SocialAccount(tenant_id=tid,platform='WhatsApp Business',status='conectado',credentials_enc='x'))
+  s.add(antigo);s.commit();antigo_id=antigo.id
+ pubs=c.get('/api/publicacoes',headers=h).json()
+ assert pubs['whatsapp']['automatico'] is False
+ velho=[x for x in pubs['items'] if x['id']==antigo_id][0]
+ assert velho['grupo']=='falta_compartilhar' and velho['foi'] is False and velho['meta_conectado'] is False
+ assert pubs['resumo']['na_fila']==0 and pubs['resumo']['falta_compartilhar']>=2
+ # piloto: WhatsApp removido dos canais e nao gera fila WhatsApp
+ c.put('/api/piloto-automatico',headers=h,json={'enabled':1,'paused':0,'marketplaces':[],'categories':[],
+  'channels':['WhatsApp Business'],'min_commission':0,'per_day':3,'times':['09:00'],
+  'interval_minutes':180,'budget_limit':0,'approval':'automatica'})
+ piloto=c.get('/api/piloto-automatico',headers=h).json()
+ assert piloto['channels']==[] and piloto['whatsapp']['automatico'] is False
+ antes=len(c.get('/api/publicacoes',headers=h).json()['items'])
+ d=c.post('/api/piloto-automatico/executar',headers=h,json={}).json()
+ assert d['criadas']==0 and 'desconectado por segurança' in d['motivo']
+ assert len(c.get('/api/publicacoes',headers=h).json()['items'])==antes
+ # Facebook/Instagram oficiais NAO mexidos: conectar/testar continua igual
+ from fastapi import HTTPException as _HE
+ c.put('/api/redes-sociais/meta',headers=h,json={'page_id':'289','page_name':'Ideia Shop',
+  'handle':'@conexcell_cx','page_access_token':'PAGE-TOKEN-289'})
+ def graph(method,path,token,params=None):
+  if method=='GET' and path=='289':
+   return {'id':'289','name':'Ideia Shop','instagram_business_account':{'id':'389','username':'conexcell_cx'}}
+  raise AssertionError((method,path))
+ monkeypatch.setattr(main,'_meta_graph',graph)
+ r=c.post('/api/redes-sociais/meta/testar',headers=h,json={})
+ assert r.status_code==200,r.text
+ redes=c.get('/api/redes-sociais',headers=h).json()
+ fb=[x for x in redes['items'] if x['platform']=='Facebook'][0]
+ assert fb['status']=='conectado' and fb['semaforo']=='verde'
