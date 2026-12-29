@@ -967,7 +967,7 @@ function publicacaoCardHtml(r){return `<div class="card"><h3 style="margin-top:0
  <p>${esc(r.resultado||'')} <b>${esc(r.proximo_passo||'')}</b>${r.external_id?' · ID '+esc(r.external_id):''}${r.external_url?' · <a href="'+esc(r.external_url)+'" target="_blank" rel="noopener">Ver publicação</a>':''}</p>
  <details><summary>Ver texto do anúncio</summary><p style="white-space:pre-wrap">${esc(r.content)}</p></details>
  ${logEnvioHtml(r.log)}
- <div class="bar" style="margin-top:10px">${!r.foi&&r.status!=='cancelada'?`${['Facebook','Instagram'].includes(r.channel)?`<button class="ok" style="font-size:17px;padding:14px 18px" onclick="acaoPublicacao(${r.id},'publicar-agora',this)">🚀 Publicar automático agora</button>`:''}
+ <div class="bar" style="margin-top:10px">${r.foi&&['Facebook','Instagram'].includes(r.channel)&&r.external_id?`<button type="button" class="sec" style="font-size:17px;padding:14px 18px" onclick="removerRepublicar(${r.id},'${r.channel}','${esc(r.external_url||'')}',this)">🗑️ Remover e republicar</button><span class="remover-republicar-box" style="flex-basis:100%"></span>`:''}${!r.foi&&r.status!=='cancelada'?`${['Facebook','Instagram'].includes(r.channel)?`<button class="ok" style="font-size:17px;padding:14px 18px" onclick="acaoPublicacao(${r.id},'publicar-agora',this)">🚀 Publicar automático agora</button>`:''}
  ${r.meta_conectado?'':`${r.share_url?`<a href="${esc(r.share_url)}" target="_blank" rel="noopener"><button class="ok sm">📲 Compartilhar agora</button></a>`:''}
  <button class="navy sm" onclick="acaoPublicacao(${r.id},'publicada-manualmente',this)">✅ Já compartilhei</button>`}
  <button class="sec sm" onclick="acaoPublicacao(${r.id},'cancelar',this)">Cancelar</button>`:''}</div></div>`}
@@ -1067,6 +1067,28 @@ async function vAgendamentos(){let items=[],resumo={},log=[];try{const d=await a
  ${filtroStatusEnvio?`<div class="card"><div class="bar" style="align-items:center"><b style="flex:1">${STATUS_ENVIO[filtroStatusEnvio].rotulo} (${visiveis.length})</b><button type="button" class="navy sm" onclick="filtrarStatusEnvio('${filtroStatusEnvio}',this,'fila')">Ver todas</button></div></div>`:''}
  ${visiveis.map(publicacaoCardHtml).join('')||`<div class="card">${filtroStatusEnvio?STATUS_ENVIO[filtroStatusEnvio].vazio:'Nenhum anúncio ainda.'}</div>`}
  <div class="card"><h2 style="margin-top:0">🧾 Log de envio${filtroDivulgacao?' — '+esc(filtroDivulgacao):''}</h2>${logEnvioHtml(logVisivel)||'<p>Nenhum registro ainda.</p>'}</div>`}
+
+async function chamarRemoverRepublicar(id,modo,el){
+ const box=el&&el.closest('.card')?el.closest('.card').querySelector('.remover-republicar-box'):null;
+ if(box)box.innerHTML='<p style="font-size:17px"><span class="bolinha-gerando"></span><b>Removendo e republicando com arte atual e preço sincronizado...</b></p>';
+ try{const d=await api('/api/publicacoes/'+id+'/remover-republicar',{method:'POST',body:JSON.stringify({modo:modo||''})});
+  atualizarContagensEnvio(d.resumo);
+  if(box)box.innerHTML=`<div class="resultado-envio ${d.ok?'ok':'fila'}"><b>${esc(d.mensagem||'')}</b>${d.detalhe_remocao?'<p>'+esc(d.detalhe_remocao)+'</p>':''}${d.external_url?'<p><a href="'+esc(d.external_url)+'" target="_blank" rel="noopener">Ver publicação nova</a></p>':''}</div>`;
+  toast(d.ok?'✅ Removida e republicada':'⚠️ Veja o resultado no cartão');
+  const container=el&&el.closest?el.closest('.lista-status-envio'):null;
+  if(container)setTimeout(()=>renderListaStatusEnvio(container),2500);
+ }catch(e){if(box)box.innerHTML='<div class="resultado-envio fila"><b>🔴 Não foi:</b> '+esc(e.message)+'</div>';toast(e.message)}}
+function removerRepublicar(id,canal,urlAntiga,el){
+ const box=el&&el.closest('.card')?el.closest('.card').querySelector('.remover-republicar-box'):null;
+ if(canal==='Facebook'){
+  if(confirm('Apagar a publicação antiga da Página no Facebook e publicar de novo com a arte atual e preço sincronizado?'))chamarRemoverRepublicar(id,'',el);
+  return}
+ if(box)box.innerHTML=`<div class="resultado-envio fila"><b>📸 Instagram: a API oficial não apaga publicação do feed.</b>
+ <p>Escolha um caminho:</p>
+ <p><b>1)</b> ${urlAntiga?'<a href="'+esc(urlAntiga)+'" target="_blank" rel="noopener">Abrir a publicação antiga</a>, ':''}arquivar/apagar no app do Instagram (⋯ → Arquivar ou Excluir) e depois confirmar aqui.</p>
+ <div class="bar"><button type="button" class="ok" style="font-size:16px;padding:13px 16px" onclick="chamarRemoverRepublicar(${id},'confirmou-arquivou',this)">✅ Já arquivei/apaguei — republicar</button>
+ <button type="button" class="navy" style="font-size:16px;padding:13px 16px" onclick="chamarRemoverRepublicar(${id},'republicar-agora',this)">🚀 Republicar já e arquivar a antiga depois</button></div></div>`;
+ if(box)box.scrollIntoView({behavior:'smooth',block:'nearest'})}
 async function acaoPublicacao(id,acao,el){try{const d=await api('/api/publicacoes/'+id+'/acao',{method:'POST',body:JSON.stringify({acao})});
  toast(d.rotulo||'Pronto');const container=el&&el.closest?el.closest('.lista-status-envio'):null;
  if(container)renderListaStatusEnvio(container);else vAgendamentos()}catch(e){toast(e.message)}}

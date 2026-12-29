@@ -21,7 +21,7 @@ def cbor(v):
   n=len(v);return (bytes([0xa0+n]) if n<24 else b'\xb8'+bytes([n]))+b''.join(cbor(k)+cbor(x) for k,x in v.items())
  raise TypeError(v)
 def test_fluxo():
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  for m in ['NÃO SOU CLIENTE','Entrar com digital / rosto','sessionStorage','mascaraTel',
            'falarParaCampo','CHAT COM RAFAEL','toggleEyeId','14 dias','Digital / rosto neste aparelho',
@@ -31,7 +31,7 @@ def test_fluxo():
  # login admin + /api/me (senha de teste local, nao repetir no relatorio)
  r=c.post('/api/login',json={'username':'admin','password':'admin123'});assert r.status_code==200
  ha={'Authorization':'Bearer '+r.json()['token']}
- me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.7'
+ me=c.get('/api/me',headers=ha).json();assert me['is_admin'] and me['versao']=='2.8.8'
  assert c.post('/api/login',json={'username':'admin','password':'errada1'}).status_code==401
  # cadastro padrao DJ: validacoes
  base={'nome':'A','empresa':'Loja A','email':'a@a.com','whatsapp':'(99) 99999-9999',
@@ -639,7 +639,7 @@ def test_manutencao_250_rotas_500_diagnostico_onboarding():
  assert on['etapas'][8].startswith('Acompanhar') and len(on['instrucoes'])==9
  assert set(on['detectado'])=={'perfil','categorias','afiliados','marketplaces','produtos','redes','anuncios','automacao','resultados'}
  diag=c.get('/api/diagnostico',headers=ha);assert diag.status_code==200,diag.text
- diag=diag.json();assert diag['versao']=='2.8.7'
+ diag=diag.json();assert diag['versao']=='2.8.8'
  nomes={x['nome']:x for x in diag['detalhes']}
  assert nomes['Banco de dados']['semaforo']=='verde'
  assert nomes['Estrutura do banco (migrações)']['semaforo']=='verde'
@@ -655,7 +655,7 @@ def test_meta_facebook_instagram_automatico_260(monkeypatch):
  import app.main as main
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  for m in ['Facebook + Instagram automático (Meta oficial)','Testar conexão real',
            'Publicar automático agora','salvarMeta','testarMeta']:
@@ -1064,7 +1064,7 @@ def test_recuperacao_administrativa_controlada(monkeypatch,tmp_path):
 def test_280_meta_oauth_oficial(monkeypatch):
  import app.main as main
  from urllib.parse import urlparse,parse_qs
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  for m in ['Conectar com Facebook','https://central-ofertas-ideia.onrender.com/api/meta/callback','App Secret','Alternativa manual']:
   assert m in html,m
@@ -1153,7 +1153,7 @@ def test_cartoes_resumo_envio_clicaveis_filtros():
 def test_282_meta_token_usuario_sistema(monkeypatch):
  import app.main as main
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  for m in ['Token de usuário do sistema da Meta (cole só aqui dentro)','Conectar com token do sistema','conectarMetaTokenSistema']:
   assert m in html,m
@@ -1223,7 +1223,7 @@ def test_283_reclassifica_meta_e_teste_um_produto(monkeypatch):
  from fastapi import HTTPException
  from datetime import datetime,timedelta,timezone
  from zoneinfo import ZoneInfo
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  for m in ['Publicar 1 produto de teste agora (Facebook + Instagram)','publicarTesteMeta','meta_conectado']:
   assert m in html,m
@@ -1307,7 +1307,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
  monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox - Jogo de Panelas Antiaderente Ceramic Life 6 Pecas Easy - Carbono','price':289.99,'old_price':899.99,'image_url':'','stock_status':'disponível','external_id':'MLB1'})
  from PIL import Image
  from fastapi import HTTPException
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  html=c.get('/').text
  assert 'arte padrão da plataforma' in html and 'imagem não é clicável' in html
  for k in list(main.attempts):
@@ -1381,7 +1381,7 @@ def test_284_arte_publicacao_preco_carrossel(monkeypatch):
 def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
  import app.main as main, io
  from PIL import Image
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  # candidatas em maior resolucao da mesma foto, por plataforma
  ml=main._arte_candidatas_alta_resolucao('https://http2.mlstatic.com/D_NQ_NP_960612-MLB1_102026-P.webp')
  assert ml[0].endswith('-F.webp') and ml[-1].endswith('-P.webp')
@@ -1418,7 +1418,7 @@ def test_285_arte_padrao_plataforma_alta_resolucao(monkeypatch):
 
 def test_287_sincronizacao_precos_ml(monkeypatch):
  import app.main as main
- assert c.get('/health').json()['versao']=='2.8.7'
+ assert c.get('/health').json()['versao']=='2.8.8'
  assert 'Sincronizar preços agora' in c.get('/').text
  r=c.post('/api/login',json={'username':'admin','password':'admin123'})
  h={'Authorization':'Bearer '+r.json()['token']}
@@ -1467,3 +1467,89 @@ def test_287_sincronizacao_precos_ml(monkeypatch):
  with main.Session() as s:
   pub=s.query(main.Publication).filter_by(dedupe_key='sync287-fb').first()
   assert pub.status=='pausada'
+
+
+def test_288_remover_e_republicar(monkeypatch):
+ import app.main as main
+ from PIL import Image
+ from fastapi import HTTPException
+ assert c.get('/health').json()['versao']=='2.8.8'
+ html=c.get('/').text
+ for m in ['Remover e republicar','removerRepublicar','API oficial não apaga publicação do feed',
+           'Já arquivei/apaguei','Republicar já e arquivar a antiga depois']:
+  assert m in html,m
+ for k in list(main.attempts):
+  if k.startswith('cadastro:'):main.attempts[k]=[]
+ r=c.post('/api/cadastro',json={'nome':'Teste','empresa':'Loja Remover 288','email':'remover288@example.com',
+  'whatsapp':'(99) 97777-6288','senha':'senha123','repita_senha':'senha123','desejo':'remover'})
+ assert r.status_code==201,r.text
+ h={'Authorization':'Bearer '+r.json()['token']}
+ o=c.post('/api/ofertas',headers=h,json={'title':'Brinox Panelas Remover 288','marketplace':'Mercado Livre',
+  'price':289.99,'old_price':899.99,'image_url':'https://example.com/panela.jpg',
+  'affiliate_url':'https://meli.la/remover288','commission_rate':12})
+ assert o.status_code==201,o.text;oid=o.json()['id']
+ # preço sincronizado antes de republicar: promoção mudou para 279,99
+ monkeypatch.setattr(main,'_ler_produto_ml',lambda url:{'title':'Brinox Panelas Remover 288','price':279.99,
+  'old_price':899.99,'image_url':'https://example.com/panela.jpg','stock_status':'disponível','external_id':'MLB288'})
+ monkeypatch.setattr(main,'_arte_baixar_foto',lambda url:Image.new('RGB',(900,700),(235,235,235)))
+ c.put('/api/redes-sociais/meta',headers=h,json={'page_id':'222','page_name':'Ideia Shop',
+  'handle':'@conexcell_cx','page_access_token':'PAGE-TOKEN-288'})
+ chamadas=[]
+ def graph(method,path,token,params=None):
+  chamadas.append((method,path,dict(params or {})))
+  if method=='GET' and path=='222':
+   return {'id':'222','name':'Ideia Shop','instagram_business_account':{'id':'333','username':'conexcell_cx'}}
+  if method=='DELETE' and path=='222_antigo':return {'success':True}
+  if method=='DELETE':raise HTTPException(502,'A Meta recusou: sem permissão para apagar (código 200).')
+  if path=='222/photos':return {'id':'foto288','post_id':'222_novo288'}
+  if path=='333/media':return {'id':'container288'}
+  if method=='GET' and path=='container288':return {'status_code':'FINISHED'}
+  if path=='333/media_publish':return {'id':'ig_novo288'}
+  if method=='GET' and path=='ig_novo288':return {'permalink':'https://www.instagram.com/p/novo288/'}
+  raise AssertionError((method,path))
+ monkeypatch.setattr(main,'_meta_graph',graph)
+ assert c.post('/api/redes-sociais/meta/testar',headers=h,json={}).status_code==200
+ with main.Session() as s:
+  tid=s.query(main.Offer).get(oid).tenant_id
+  fb=main.Publication(tenant_id=tid,offer_id=oid,channel='Facebook',title='Brinox Panelas Remover 288',
+   content='antigo',status='publicada',external_id='222_antigo',
+   external_url='https://www.facebook.com/222_antigo',dedupe_key='rem288-fb')
+  fb_erro=main.Publication(tenant_id=tid,offer_id=oid,channel='Facebook',title='Brinox Panelas Remover 288',
+   content='antigo',status='publicada',external_id='222_sem_permissao',dedupe_key='rem288-fb-erro')
+  ig=main.Publication(tenant_id=tid,offer_id=oid,channel='Instagram',title='Brinox Panelas Remover 288',
+   content='antigo',status='publicada',external_id='ig_antigo',
+   external_url='https://www.instagram.com/p/antigo288/',dedupe_key='rem288-ig')
+  s.add_all([fb,fb_erro,ig]);s.commit();fb_id,fb_erro_id,ig_id=fb.id,fb_erro.id,ig.id
+ # Facebook sucesso: apaga antigo, republica preço sincronizado, histórico guardado
+ d=c.post(f'/api/publicacoes/{fb_id}/remover-republicar',headers=h,json={})
+ assert d.status_code==200,d.text;j=d.json()
+ assert j['ok'] is True and j['removida'] is True and j['external_id']=='222_novo288'
+ assert ('DELETE','222_antigo',{}) in chamadas
+ fb_caption=[x[2]['caption'] for x in chamadas if x[1]=='222/photos'][-1]
+ assert 'R$ 279,99' in fb_caption
+ assert j['item_antigo']['status']=='removida e republicada' and j['item_antigo']['grupo']=='cancelados_pausados'
+ assert j['item_novo']['grupo']=='enviados'
+ # Facebook erro ao apagar: NÃO republica, antiga continua enviada
+ antes=len([x for x in chamadas if x[1]=='222/photos'])
+ d=c.post(f'/api/publicacoes/{fb_erro_id}/remover-republicar',headers=h,json={})
+ assert d.status_code==502 and 'NÃO republicei' in d.json()['detail']
+ assert len([x for x in chamadas if x[1]=='222/photos'])==antes
+ itens={x['id']:x for x in c.get('/api/publicacoes',headers=h).json()['items']}
+ assert itens[fb_erro_id]['grupo']=='enviados'
+ assert any('erro ao remover Facebook' in (x['action']) for x in itens[fb_erro_id]['log'])
+ # Instagram sem modo: não finge apagar, pede um dos dois caminhos
+ d=c.post(f'/api/publicacoes/{ig_id}/remover-republicar',headers=h,json={})
+ assert d.status_code==400 and 'não apaga' in d.json()['detail']
+ assert not any(x[0]=='DELETE' and x[1]=='ig_antigo' for x in chamadas)
+ # Instagram republicar já: nova enviada, antiga continua (arquivar depois no app)
+ d=c.post(f'/api/publicacoes/{ig_id}/remover-republicar',headers=h,json={'modo':'republicar-agora'})
+ assert d.status_code==200,d.text;j=d.json()
+ assert j['ok'] is True and j['removida'] is False and j['external_id']=='ig_novo288'
+ assert 'arquive/apague no app' in j['mensagem']
+ assert j['item_antigo']['grupo']=='enviados' and j['item_novo']['grupo']=='enviados'
+ # Instagram confirmou arquivou: antiga sai de Enviados, histórico/log guardados
+ d=c.post(f'/api/publicacoes/{ig_id}/remover-republicar',headers=h,json={'modo':'confirmou-arquivou'})
+ assert d.status_code==200,d.text;j=d.json()
+ assert j['ok'] is True and j['item_antigo']['status']=='removida e republicada'
+ itens={x['id']:x for x in c.get('/api/publicacoes',headers=h).json()['items']}
+ assert any('arquivada pelo vendedor' in x['action'] for x in itens[ig_id]['log'])

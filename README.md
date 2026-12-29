@@ -189,3 +189,15 @@ Em Criar divulgação, logo acima do campo de descrição, o botão **🤖 IA �
 ## Bolinha do chat Rafael 2.4.2
 
 Bolinha redonda flutuante 💬 **Rafael** com ponto verde de online, visível em todas as telas para vendedor e administrador (vendedor abre o chat; administrador abre as conversas dos vendedores). Clipe 📎 de anexo destacado no chat e atalhos que ensinam plataformas automáticas (Shopee/AliExpress/Amazon/Awin/Hotmart, credenciais cifradas, sincronização 30 min; Mercado Livre/Magalu pelo link) e divulgar todos + IA na descrição.
+
+## Remover e republicar 2.8.8
+
+Em **Criar divulgação → ✅ Enviados**, cada publicação Facebook/Instagram
+com ID da Meta ganha **🗑️ Remover e republicar**. Facebook: apaga a
+publicação antiga da Página via Graph API e só republica depois da
+confirmação, com arte padrão atual e preço sincronizado, mostrando ID/link
+novos; se apagar falhar, não republica para não duplicar. Instagram: a API
+oficial não apaga mídia do feed — a tela mostra os dois caminhos honestos
+(arquivar/apagar no app e confirmar, ou republicar já e arquivar a antiga
+depois), sem fingir remoção. Histórico e log de remoção/republicação ficam
+guardados; Enviado só com ID novo confirmado pela Meta.

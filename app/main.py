@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse,JSONResponse,RedirectResponse,Respons
 from pydantic import BaseModel,Field
 from sqlalchemy import Column,DateTime,Float,Integer,LargeBinary,String,Text,create_engine,inspect,text
 from sqlalchemy.orm import declarative_base,sessionmaker
-BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.7"
+BASE=Path(__file__).resolve().parent.parent; VERSAO="2.8.8"
 DB=os.environ.get("DATABASE_URL",f"sqlite:///{BASE/'dados'/'central.db'}")
 for x in ("postgres://","postgresql://"):
  if DB.startswith(x): DB="postgresql+psycopg://"+DB[len(x):]
@@ -3245,7 +3245,7 @@ def _limpar_ocr(ocr):
 _TELAS_PRINT=[
  (("criar divulgacao","divulgar todos","falta compartilhar","log de envio"),
   "a tela Criar divulgação",
-  "Nela você marca as plataformas, toca em GERAR ANÚNCIOS DE TODOS E AGENDAR e toca nos cartões ✅ Enviados · 🟡 Na fila · 🟠 Falta compartilhar · ⚪ Cancelados/pausados para ver as divulgações de cada um, e confere o log de envio. Só conta como enviado quando a rede confirma ou você toca em Já compartilhei."),
+  "Nela você marca as plataformas, toca em GERAR ANÚNCIOS DE TODOS E AGENDAR e toca nos cartões ✅ Enviados · 🟡 Na fila · 🟠 Falta compartilhar · ⚪ Cancelados/pausados para ver as divulgações de cada um, e confere o log de envio. Só conta como enviado quando a rede confirma ou você toca em Já compartilhei. Em ✅ Enviados, 🗑️ Remover e republicar apaga a antiga do Facebook e republica com arte/preço atuais; no Instagram a API não apaga do feed, então arquive/apague no app e confirme, ou republice já e arquive a antiga depois."),
  (("minhas ofertas","cole aqui o link","adicionar produto","salvar na vitrine"),
   "a tela Minhas ofertas",
   "É aí que adiciona produto: cole o link de afiliado no campo do topo, toque em Preencher automaticamente, confira preço/comissão e toque em Salvar na vitrine."),
@@ -4242,6 +4242,7 @@ def _pub_estado(r):
  if st in ("aguardando aprovação","manual assistida","aguardando conexão"):
   return {"foi":False,"rotulo":"🟠 Falta compartilhar — ainda não foi","resultado":"Ainda não foi: a plataforma não está conectada oficialmente.","proximo_passo":"Toque em Compartilhar, poste e depois em Já compartilhei."}
  if st=="cancelada":return {"foi":False,"rotulo":"⚪ Cancelado — não foi","resultado":"Não foi: cancelado.","proximo_passo":"Nada a fazer."}
+ if st in ("removida","removida e republicada"):return {"foi":False,"rotulo":"🗑️ Removida — substituída","resultado":"Publicação antiga removida/substituída; o histórico fica guardado.","proximo_passo":"Veja a publicação nova em ✅ Enviados."}
  if st=="pausada":return {"foi":False,"rotulo":"⏸️ Pausado — ainda não foi","resultado":"Ainda não foi: pausado.","proximo_passo":"Retome quando quiser."}
  if st=="erro":return {"foi":False,"rotulo":"🔴 Erro — não foi","resultado":"Não foi: deu erro.","proximo_passo":r.error or "Tente de novo."}
  return {"foi":False,"rotulo":"⚪ Rascunho — ainda não foi","resultado":"Ainda não foi: rascunho.","proximo_passo":"Agende ou compartilhe."}
@@ -4255,7 +4256,7 @@ def _pub_grupo(r):
  if _pub_estado(r)["foi"]:return "enviados"
  if r.status=="agendada":return "na_fila"
  if r.status in ("aguardando aprovação","manual assistida","aguardando conexão"):return "falta_compartilhar"
- if r.status in ("cancelada","pausada"):return "cancelados_pausados"
+ if r.status in ("cancelada","pausada","removida","removida e republicada"):return "cancelados_pausados"
  return "outros"
 def _pub_resumo(rows):
  return {"total":len(rows),
@@ -4540,6 +4541,7 @@ def _meta_graph(method,path,token,params=None):
  ver=os.environ.get("META_GRAPH_VERSION","v21.0");params=dict(params or {});params["access_token"]=token
  url=f"https://graph.facebook.com/{ver}/{path.lstrip('/')}"
  if method=="GET":status,data=_http_json(url+"?"+urlencode(params))
+ elif method=="DELETE":status,data=_http_json(url+"?"+urlencode(params),"DELETE")
  else:status,data=_http_json(url,"POST",urlencode(params),{"Content-Type":"application/x-www-form-urlencoded"})
  if status>=400 or (isinstance(data,dict) and data.get("error")):
   err=(data.get("error") or {}) if isinstance(data,dict) else {}
@@ -5845,6 +5847,77 @@ def divulgar_todos(b:DivulgarTodosIn,authorization:str|None=Header(None)):
    "aviso":(f"{len(criadas)} anúncio(s) gerado(s) para {', '.join(canais)}, um a cada {intervalo} min em cada plataforma. "
     "Plataforma sem conexão oficial fica aguardando aprovação para compartilhar manualmente — nada é publicado fingindo conexão.")
    +(" Produtos já na fila não foram duplicados." if ja_na_fila else "")}
+
+class RemoverRepublicarIn(BaseModel):modo:str=""
+@app.post("/api/publicacoes/{pid}/remover-republicar")
+def publicacao_remover_republicar(pid:int,b:RemoverRepublicarIn=RemoverRepublicarIn(),authorization:str|None=Header(None)):
+ """Remove/substitui publicação já enviada e republica com arte atual e
+ preço sincronizado. Facebook: apaga via Graph API e só republica depois
+ da confirmação. Instagram: a API oficial não apaga mídia do feed — nunca
+ finge remoção; o vendedor arquiva/apaga no app e confirma, ou republica
+ já e arquiva a antiga depois. Enviado só com ID novo da Meta."""
+ p=auth(authorization);tid=tenant(p)
+ with Session() as s:
+  r=s.query(Publication).filter_by(id=pid,tenant_id=tid).first()
+  if not r:raise HTTPException(404,"Publicação não encontrada")
+  if r.channel not in ("Facebook","Instagram"):
+   raise HTTPException(400,"Remover e republicar automático é só Facebook/Instagram.")
+  if not _pub_estado(r)["foi"]:
+   raise HTTPException(400,"Este item ainda não foi enviado. Use Publicar automático agora na fila.")
+  if not (r.external_id or ""):
+   raise HTTPException(400,"Esta publicação não tem ID da Meta guardado (foi marcada manualmente), então não dá para remover automaticamente. Apague/arquive na rede e gere uma divulgação nova.")
+  cred=_meta_cred(s,tid)
+  if not cred.get("page_access_token") or r.channel not in _meta_canais_conectados(s,tid):
+   raise HTTPException(400,f"{r.channel} não está conectado. Abra Redes sociais, conecte/teste o cartão Meta e tente de novo.")
+  oferta=s.query(Offer).filter_by(id=r.offer_id,tenant_id=tid).first()
+  if not oferta:raise HTTPException(404,"Produto não encontrado.")
+  antigo_id,antigo_url=r.external_id,r.external_url or ""
+  removida=False;detalhe_remocao=""
+  if r.channel=="Facebook":
+   try:
+    data=_meta_graph("DELETE",antigo_id,cred["page_access_token"])
+   except HTTPException as e:
+    _pub_log(s,r,"erro ao remover Facebook",str(e.detail)[:500]);s.commit()
+    raise HTTPException(502,"Não consegui apagar a publicação antiga do Facebook, então NÃO republicei para não duplicar. "+str(e.detail))
+   if not (data.get("success") is True or data.get("success")=="true"):
+    _pub_log(s,r,"erro ao remover Facebook",f"A Meta não confirmou a remoção do ID {antigo_id}.");s.commit()
+    raise HTTPException(502,"A Meta não confirmou a remoção da publicação antiga do Facebook, então NÃO republicei para não duplicar.")
+   removida=True;detalhe_remocao=f"Facebook confirmou a remoção da publicação antiga (ID {antigo_id})."
+   _pub_log(s,r,"removida Facebook",detalhe_remocao)
+  else:
+   if b.modo not in ("confirmou-arquivou","republicar-agora"):
+    raise HTTPException(400,"Instagram: a API oficial não apaga publicação do feed. Arquive/apague no app do Instagram e confirme, ou escolha republicar já e arquivar a antiga depois.")
+   if b.modo=="confirmou-arquivou":
+    detalhe_remocao=f"Vendedor confirmou que arquivou/apagou a publicação antiga do Instagram no app (ID {antigo_id}); a Central não apaga mídia do Instagram pela API oficial."
+    _pub_log(s,r,"antiga arquivada pelo vendedor Instagram",detalhe_remocao)
+   else:
+    detalhe_remocao=f"Republicando já no Instagram; a publicação antiga (ID {antigo_id}) continua no feed até o vendedor arquivar/apagar no app — a API oficial não apaga mídia do feed."
+    _pub_log(s,r,"republicar sem apagar Instagram",detalhe_remocao)
+  nova=Publication(tenant_id=tid,offer_id=oferta.id,channel=r.channel,title=oferta.title,
+   content=_anuncio_texto(oferta,r.channel),media_url=oferta.image_url,status="agendada",
+   scheduled_at=now(),campaign="Remover e republicar",
+   dedupe_key=hashlib.sha256(f"remover-republicar|{tid}|{r.id}|{time.time_ns()}".encode()).hexdigest())
+  s.add(nova);s.flush()
+  _pub_log(s,nova,"republicação criada",f"Substitui a publicação {r.id} ({r.channel}, ID antigo {antigo_id}) com arte padrão atual e preço sincronizado antes de publicar.")
+  ok=_tentar_publicar_meta(s,nova)
+  if ok and nova.external_id:
+   r.status="removida e republicada" if (removida or b.modo=="confirmou-arquivou") else "removida"
+   if r.channel=="Instagram" and b.modo=="republicar-agora":r.status="publicada"
+   _pub_log(s,r,"substituída",f"Nova publicação {nova.id} confirmada pela Meta (ID {nova.external_id}).")
+   mensagem=f"✅ Removida e republicada no {r.channel}: {oferta.title}. Novo ID {nova.external_id}."
+   if r.channel=="Instagram" and b.modo=="republicar-agora":
+    mensagem+=" A antiga continua no feed: arquive/apague no app do Instagram."
+  else:
+   mensagem=f"⚠️ A antiga foi tratada, mas a nova NÃO foi confirmada no {r.channel}: {nova.error or 'a Meta não confirmou.'} Veja o log e tente Publicar automático agora no item novo."
+   if r.channel=="Facebook" and removida:r.status="removida"
+   if r.channel=="Instagram" and b.modo=="confirmou-arquivou":r.status="removida"
+  _audit(s,p,"remover e republicar",f"{r.channel}|antiga {r.id}/{antigo_id}|nova {nova.id}/{nova.external_id or 'sem id'}")
+  todas=s.query(Publication).filter_by(tenant_id=tid).all();resumo=_pub_resumo(todas);s.commit()
+  canais=_meta_canais_conectados(s,tid)
+  return {"ok":bool(ok and nova.external_id),"canal":r.channel,"produto":oferta.title,
+   "removida":removida,"detalhe_remocao":detalhe_remocao,"antiga_id":antigo_id,"antiga_url":antigo_url,
+   "external_id":nova.external_id or "","external_url":nova.external_url or "","mensagem":mensagem,
+   "item_antigo":_pub_dict(r,None,canais),"item_novo":_pub_dict(nova,None,canais),"resumo":resumo}
 @app.post("/api/publicacoes/{pid}/acao")
 def publicacao_acao(pid:int,body:dict,authorization:str|None=Header(None)):
  p=auth(authorization);acao=body.get("acao","")
